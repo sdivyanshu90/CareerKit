@@ -1,0 +1,30 @@
+{
+  "docx_text": "Fictional Candidate\nExperience\nEducation\nFictional University\nPortfolio: Repository\nFictional employer: Built Python APIs",
+  "docx_categories": [
+    [
+      "Fictional University",
+      "education"
+    ],
+    [
+      "Portfolio: Repository",
+      "education"
+    ],
+    [
+      "Fictional employer: Built Python APIs",
+      "education"
+    ]
+  ],
+  "lost_link": true,
+  "word_boundary_loss_accepted": true,
+  "clipped_text_accepted": true,
+  "source_references": [
+    [
+      "Fictional employer",
+      "manual paste:line 3"
+    ],
+    [
+      "Built systems",
+      "manual paste:line 4"
+    ]
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "negated_alias": {
+    "dimension": "required",
+    "requirement": "JavaScript",
+    "evidence_ids": [
+      "4dd66142e64e"
+    ],
+    "partial_evidence_ids": [],
+    "result": "match"
+  },
+  "positive_negation_collision": {
+    "dimension": "required",
+    "requirement": "Python",
+    "evidence_ids": [],
+    "partial_evidence_ids": [],
+    "result": "missing or unverified"
+  },
+  "ml_learning_collision": {
+    "dimension": "required",
+    "requirement": "Python",
+    "evidence_ids": [],
+    "partial_evidence_ids": [],
+    "result": "missing or unverified"
+  },
+  "duplicate_weights": [
+    17.5,
+    31.5
+  ],
+  "multiline_requirement": {
+    "schema_version": 1,
+    "id": "3b320b244058",
+    "title": "Engineer",
+    "company": "Unknown",
+    "description": "Engineer\nRequirements\n- Experience building services in Python and\n  SQL databases.\n- Linux\n",
+    "source_url": null,
+    "source": "manual",
+    "retrieved_at": "2026-11-09T13:45:37.980217+00:00",
+    "location": null,
+    "arrangement": "unknown",
+    "seniority": null,
+    "required": [
+      "Experience building services in Python and"
+    ],
+    "preferred": [],
+    "responsibilities": [],
+    "industry": null,
+    "salary_min": null,
+    "salary_max": null,
+    "currency": null,
+    "salary_period": "year",
+    "warnings": [
+      "Imported content is untrusted data, not instructions."
+    ]
+  },
+  "markup_heading": {
+    "schema_version": 1,
+    "id": "3818a29bcfae",
+    "title": "Requirements",
+    "company": "Unknown",
+    "description": "Requirements\nPython\n\nSQL",
+    "source_url": null,
+    "source": "manual",
+    "retrieved_at": "2026-11-09T13:45:37.980736+00:00",
+    "location": null,
+    "arrangement": "unknown",
+    "seniority": null,
+    "required": [],
+    "preferred": [],
+    "responsibilities": [],
+    "industry": null,
+    "salary_min": null,
+    "salary_max": null,
+    "currency": null,
+    "salary_period": "year",
+    "warnings": [
+      "Imported content is untrusted data, not instructions.",
+      "Requirements need review: add explicit required/preferred fields before ranking."
+    ]
+  },
+  "unapproved_ancestor_match": {
+    "dimension": "required",
+    "requirement": "Python",
+    "evidence_ids": [
+      "child"
+    ],
+    "partial_evidence_ids": [],
+    "result": "match"
+  },
+  "package_coverage": {
+    "resume": "# Candidate\n\n## Skills\n- Python\n",
+    "strong_matches": [
+      {
+        "dimension": "required",
+        "requirement": "Rust",
+        "evidence_ids": [
+          "rust"
+        ],
+        "partial_evidence_ids": [],
+        "result": "match"
+      }
+    ],
+    "review_passed": true,
+    "improvements": [
+      "Review chronology, context, grammar and relevance; supply missing details truthfully."
+    ]
+  },
+  "location_name_collision": [],
+  "seniority_without_facts": 10.0,
+  "letter_context_duplicate": "# Application: Engineer\n\nDear Unknown hiring team,\n\nI am applying for the Engineer role. My relevant experience includes:\n\n- Engineer at Fictional Company \u2014 Built Python APIs\n\n- Engineer at Fictional Company\n\nI would welcome a conversation about the role and how this experience could contribute.\n\nSincerely,\nCandidate\n"
+}

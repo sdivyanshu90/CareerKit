@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "Alex Example (fictional)",
+  "facts": [
+    {"id": "contact", "category": "contact", "text": "alex@example.invalid", "source": "resume-derived", "source_ref": "fictional resume.md"},
+    {"id": "work", "category": "experience", "text": "Software Engineer at Fictional Systems, 2021–2025. Built Python APIs and SQL reporting tools.", "source": "resume-derived", "source_ref": "fictional resume.md"},
+    {"id": "python", "category": "skill", "text": "Python", "source": "resume-derived", "source_ref": "fictional resume.md"},
+    {"id": "sql", "category": "skill", "text": "SQL", "source": "resume-derived", "source_ref": "fictional resume.md"},
+    {"id": "degree", "category": "education", "text": "BSc Computer Science, Fictional University, 2021.", "source": "resume-derived", "source_ref": "fictional resume.md"}
+  ],
+  "preferences": {"roles": ["Software Engineer"], "seniority": "mid", "remote": "remote", "locations": ["Berlin"], "salary_min": 65000, "currency": "EUR", "hard_remote": true}
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Single-column ATS",
+  "margin_points": 48,
+  "body_size": 10,
+  "body_leading": 14,
+  "title_size": 19,
+  "heading_size": 12,
+  "paragraph_spacing": 5
+}
