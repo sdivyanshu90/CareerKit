@@ -155,7 +155,6 @@ class Store:
         self.root = private_dir(selected)
         if os.name != "nt":
             self.root.chmod(0o700)
-        write_private(self.root / ".gitignore", "*\n")
         self.path = self.root / "careerkit.sqlite3"
         check_database_path(self.path)
         # Create with private permissions before SQLite opens it.
@@ -165,6 +164,13 @@ class Store:
             self.path.chmod(0o600)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            # Serialize marker repairs with initialization. Windows cannot replace
+            # a file that another process has open for reading.
+            marker = self.root / ".gitignore"
+            if marker.is_symlink():
+                raise ValueError("Refusing symlink output")
+            if not marker.is_file() or marker.read_bytes() not in (b"*\n", b"*\r\n"):
+                write_private(marker, "*\n")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
                 raise ValueError("Database is newer than CareerKit; upgrade the application")

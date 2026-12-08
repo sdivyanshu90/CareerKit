@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from pypdf import PdfReader
 
@@ -18,7 +20,8 @@ def test_pdf_complete_extractable_text(tmp_path):
         "BSc 2020",
     ]:
         assert expected in text
-    assert output.stat().st_mode & 0o077 == 0
+    if os.name == "posix":
+        assert output.stat().st_mode & 0o077 == 0
 
 
 def test_unicode_and_literal_markup(tmp_path):

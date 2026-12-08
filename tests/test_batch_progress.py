@@ -160,7 +160,9 @@ def test_multiline_receipt_accepts_paragraph_spacing_and_rejects_empty_text(tmp_
     receipt = portal(tmp_path, "one")
     content = "Application received\n\nThank you for applying to Fictional Systems."
     (tmp_path / "one/result.txt").write_text(content, encoding="utf-8")
-    receipt.update(transcript_sha256=hashlib.sha256(content.encode()).hexdigest())
+    receipt.update(
+        transcript_sha256=hashlib.sha256((tmp_path / "one/result.txt").read_bytes()).hexdigest()
+    )
     for lines, count in [(content.splitlines(), 1), ([" ", ""], 0), ([None], 0)]:
         receipt["confirmation"] = lines
         write(tmp_path / "one/receipt.json", receipt)

@@ -35,6 +35,20 @@ jobs:
           python-version: '3.12'
       - run: uv sync --locked --extra browser
       - run: uv run --extra browser playwright install --with-deps --only-shell chromium
-      - run: uv run --extra browser pytest -q tests/test_browser_workflow.py
+      - name: Allow the test Chromium executable to create its sandbox
+        shell: bash
+        run: |
+          if [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]]; then
+            chromium=$(find "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" -type f -name chrome-headless-shell -print -quit)
+            test -x "$chromium"
+            sudo apparmor_parser -r <<PROFILE
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile careerkit-ci-chromium "$chromium" flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+      - run: uv run --extra browser pytest -q tests/test_browser_workflow.py tests/test_live_verification.py
         env:
           CAREERKIT_TEST_CHROMIUM: '1'

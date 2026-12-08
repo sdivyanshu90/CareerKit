@@ -780,7 +780,7 @@ def doctor():
     store = Store()
     with store.connect() as db:
         integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
-    with tempfile.TemporaryDirectory(prefix="careerkit-doctor-") as folder:
+    with tempfile.TemporaryDirectory(prefix="careerkit-doctor-", dir=store.root) as folder:
         pdf = render_pdf(
             "# Fictional Candidate\n\n## Experience\n- Python development.\n",
             Path(folder) / "check.pdf",
