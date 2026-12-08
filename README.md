@@ -316,3 +316,27 @@ uv run career jobs access JOB_ID --current-city Mumbai
 A positive route is evidence from a posting. Professional fit, any unstated employer policy and individual visa decisions still require review. The location gate is opt-in and currently covers English-language evidence for India-authorized candidates. See the [public-posting benchmark](docs/eligibility-benchmark.md) and [optional OpenCode Browse handoff](docs/browser.md).
 
 For a large Greenhouse board, use `uv run career jobs search --provider greenhouse --board canonical --index-first --role "Python Engineer" --limit 1` to fetch the title index and only matching details. For a lead shown by `batch uncertain`, import its reviewed employer URL first and use the returned local job ID for browser inspection.
+
+### Discover employers and monitor their boards
+
+Start with employers behind tools similar to your own projects. Search for a phrase from your work, review the employer identity, then follow its official ATS URL. Directory profiles and community posts provide leads that still need verification.
+
+```bash
+uv run career watch companies "inference API"
+uv run career watch leads yc-india https://www.ycombinator.com/companies/location/india
+uv run career watch leads tokyodev https://www.tokyodev.com/companies
+uv run career watch leads japan-dev https://japan-dev.com/companies
+uv run career watch leads hn 'https://news.ycombinator.com/item?id=50716606' --limit 10
+uv run career watch follow https://job-boards.greenhouse.io/turing --source employer --reason "Customer-facing AI deployments"
+uv run career watch list
+uv run career watch refresh
+uv run career watch results RUN_ID --method title --early-career
+uv run career watch results RUN_ID --method union --phrase "agent orchestration" --route worldwide-remote
+uv run career watch results RUN_ID --method project --route sponsored
+```
+
+Refresh checks each followed board and reports new, changed, reopened and unchanged counts. Results show changes from the selected refresh. Repeat refresh on your preferred schedule. Use `--offset` and `--limit` to page through matches. Methods include `title`, `project`, `union` (either signal) `intersection` (both), and `context` (engineering title, technical evidence and experience screening). Early-career screening only removes obvious senior titles. Verify experience requirements and run the usual fit assessment on the selected posting. Private watch history is included in SQLite backup/restore.
+
+See the [method evaluation](docs/method-benchmark.md) for measured precision and recall and the [live query comparison](docs/discovery-query-benchmark.md) for retrieval yield.
+
+The default `context` method combines engineering-title variants with technical evidence and screens explicit seniority. It recovered one additional early-career-family role in an independent Ashby sample. Use title search alongside it when reviewing broader opportunities. The [holdout evaluation](docs/context-benchmark.md) includes failures and experience-label limitations.

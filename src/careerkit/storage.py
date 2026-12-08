@@ -16,7 +16,7 @@ from platformdirs import user_data_path
 from careerkit.freehire_links import listing_url
 from careerkit.models import Job, Profile, Status, SubmissionReceipt, now
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def data_dir() -> Path:
@@ -147,6 +147,15 @@ def _migrate(db: sqlite3.Connection, version: int) -> None:
             UNIQUE(job_id, sha256))""")
         db.execute("CREATE INDEX IF NOT EXISTS idx_receipts_job ON submission_receipts(job_id)")
         db.execute("PRAGMA user_version=4")
+    if version < 5:
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS watched_boards(provider TEXT,board TEXT,reason TEXT,source TEXT,checked TEXT,PRIMARY KEY(provider,board))"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS watched_postings(provider TEXT,board TEXT,url TEXT,digest TEXT,data TEXT,run TEXT,change TEXT,last_seen TEXT,PRIMARY KEY(provider,board,url,run))"""
+        )
+        db.execute("CREATE INDEX IF NOT EXISTS idx_watched_run ON watched_postings(run)")
+        db.execute("PRAGMA user_version=5")
 
 
 class Store:
@@ -804,6 +813,18 @@ def _schema_for(version: int) -> dict[str, set[str]]:
             "observed_at",
             "note",
             "created",
+        }
+    if version >= 5:
+        schema["watched_boards"] = {"provider", "board", "reason", "source", "checked"}
+        schema["watched_postings"] = {
+            "provider",
+            "board",
+            "url",
+            "digest",
+            "data",
+            "run",
+            "change",
+            "last_seen",
         }
     return schema
 

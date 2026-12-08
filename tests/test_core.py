@@ -146,7 +146,7 @@ def test_sqlite_restart_history_dedup_and_migration(tmp_path, profile, job):
     assert restarted.history(job.id)[-1]["note"] == "Applied manually"
     assert restarted.applications()[0]["follow_up"] == "2030-01-02"
     with restarted.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         db.execute("PRAGMA user_version=999")
     with pytest.raises(ValueError, match="newer"):
         Store(root)

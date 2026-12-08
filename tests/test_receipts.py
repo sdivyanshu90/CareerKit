@@ -270,6 +270,9 @@ def test_report_labels_receipt_and_self_reported(tmp_path):
 
 def _downgrade(store, version):
     with store.connect() as db:
+        if version < 5:
+            db.execute("DROP TABLE watched_boards")
+            db.execute("DROP TABLE watched_postings")
         if version < 4:
             db.execute("DROP TABLE submission_receipts")
         if version < 3:
@@ -279,7 +282,7 @@ def _downgrade(store, version):
         db.execute(f"PRAGMA user_version={version}")
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5])
 def test_restore_accepts_every_declared_schema_and_migrates_to_current(tmp_path, version):
     store = Store(tmp_path / "original")
     add_job(store)
@@ -288,7 +291,7 @@ def test_restore_accepts_every_declared_schema_and_migrates_to_current(tmp_path,
     store.backup(backup)
     restored = restore_backup(backup, tmp_path / f"restored-{version}")
     with Store(restored).connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='submission_receipts'"
         ).fetchone()
@@ -354,7 +357,7 @@ def test_v1_migration_is_idempotent_when_details_already_exist(tmp_path):
         db.execute("PRAGMA user_version=1")
     migrated = Store(store.root)
     with migrated.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='submission_receipts'"
         ).fetchone()

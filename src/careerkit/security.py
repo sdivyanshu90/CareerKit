@@ -154,7 +154,10 @@ def _robots_allowed(url: str) -> None:
         if rate.requests <= 0 or rate.seconds <= 0:
             raise FetchError("Invalid robots request rate; paste the posting manually")
         delay = max(delay, rate.seconds / rate.requests)
-    if delay > 10:
+    # Fetching one explicitly selected monthly hiring thread can afford HN's
+    # longer published interval. Continue enforcing disallows and request rates.
+    max_delay = 30 if parts.hostname == "news.ycombinator.com" and parts.path == "/item" else 10
+    if delay > max_delay:
         raise FetchError("Site crawl delay is too long; paste the posting manually")
     if delay:
         time.sleep(delay)

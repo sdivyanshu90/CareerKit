@@ -30,3 +30,5 @@ Initial independent CareerKit MVP: local evidence profiles, safe discovery, tran
 matching, grounded application review/export, SQLite tracking, offline reports,
 interview scaffolds and six Codex-native skills. Added locked dependencies, fictional
 fixtures, security regression tests, cross-platform CI and documented limitations.
+
+Employer discovery now includes a private SQLite watchlist, tracked posting changes, startup and hiring-thread leads, project phrase search, international routes, and replayable retrieval-method benchmarks.

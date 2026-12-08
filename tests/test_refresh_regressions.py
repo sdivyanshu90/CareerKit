@@ -131,7 +131,7 @@ def test_schema_two_migration_retains_current_posting(tmp_path):
     migrated = Store(store.root)
     assert migrated.job_history(job.id)[0]["job"] == job.model_dump()
     with migrated.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
     assert len(Store(store.root).job_history(job.id)) == 1
 
 

@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from careerkit import __version__
+from careerkit import __version__, discovery
 from careerkit.applications import (
     approve_review,
     draft,
@@ -803,6 +803,131 @@ def doctor():
             "api_key_required": False,
         }
     )
+
+
+watch = typer.Typer(help="Monitor employers and compare search methods.", no_args_is_help=True)
+app.add_typer(watch, name="watch")
+
+
+@watch.command("add")
+@guarded
+def watch_add(provider: str, board: str, reason: str = "", source: str = "manual"):
+    """Save a reviewed employer board, discovery source and project connection."""
+    discovery.add_board(Store(), provider, board, reason, source)
+    output({"provider": provider, "board": board})
+
+
+@watch.command("follow")
+@guarded
+def watch_follow(url: str, reason: str = "", source: str = "manual"):
+    """Follow an employer from its public ATS posting or board link."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    hosts = {
+        "job-boards.greenhouse.io": "greenhouse",
+        "boards.greenhouse.io": "greenhouse",
+        "jobs.ashbyhq.com": "ashby",
+        "jobs.lever.co": "lever",
+        "jobs.eu.lever.co": "lever-eu",
+    }
+    provider = hosts.get(parts.hostname)
+    if (
+        not provider
+        or parts.scheme != "https"
+        or parts.username is not None
+        or parts.password is not None
+        or parts.port not in (None, 443)
+    ):
+        raise ValueError("Supply a direct public Greenhouse, Ashby or Lever employer board URL")
+    board = parts.path.strip("/").split("/")[0]
+    discovery.add_board(Store(), provider, board, reason, source)
+    output({"provider": provider, "board": board})
+
+
+@watch.command("list")
+@guarded
+def watch_list():
+    with Store().connect() as db:
+        output(
+            [
+                dict(row)
+                for row in db.execute("SELECT * FROM watched_boards ORDER BY provider,board")
+            ]
+        )
+
+
+@watch.command("refresh")
+@guarded
+def watch_refresh():
+    """Poll public boards; print a run ID for new and changed postings."""
+    output(discovery.refresh(Store()))
+
+
+@watch.command("results")
+@guarded
+def watch_results(
+    run: str,
+    method: str = "context",
+    early_career: bool = typer.Option(True, help="Exclude explicitly senior or leadership titles"),
+    phrase: list[str] = typer.Option(
+        None, help="Additional project phrases searched in descriptions"
+    ),
+    route: str = "all",
+    offset: int = typer.Option(0, min=0),
+    limit: int = typer.Option(10, min=1, max=100),
+):
+    output(
+        discovery.results(Store(), run, method, route, offset, limit, early_career, phrase or [])
+    )
+
+
+@watch.command("leads")
+@guarded
+def watch_leads(
+    channel: str,
+    url: str,
+    html: Path | None = typer.Option(
+        None, help="Explicit local copy of this publisher page; parsed offline"
+    ),
+    offset: int = typer.Option(0, min=0),
+    limit: int = typer.Option(10, min=1, max=100),
+):
+    from careerkit.channels import discover_channel, parse_channel_html
+
+    if html is None:
+        leads = discover_channel(channel, url)
+    else:
+        if html.is_symlink() or not html.is_file() or html.stat().st_size > 2_000_000:
+            raise ValueError("Select a regular saved HTML file under 2 MB")
+        leads = parse_channel_html(channel, url, html.read_text(encoding="utf-8"))
+    output({"total": len(leads), "rows": leads[offset : offset + limit]})
+
+
+@watch.command("companies")
+@guarded
+def watch_companies(phrase: str, limit: int = typer.Option(30, min=1, max=100)):
+    """Find companies through public catalogue postings mentioning a project phrase."""
+    if not phrase.strip():
+        raise ValueError("Provide a project phrase")
+    rows = FreehireProvider().search(phrase, limit=limit)
+    companies = {}
+    for job in rows:
+        if (
+            not job.source_url
+            or phrase.casefold() not in (job.title + " " + job.description).casefold()
+        ):
+            continue
+        companies.setdefault(
+            job.company,
+            {
+                "company": job.company,
+                "role": job.title,
+                "posting": job.source_url,
+                "phrase": phrase,
+            },
+        )
+    output(list(companies.values()))
 
 
 if __name__ == "__main__":

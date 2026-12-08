@@ -1,0 +1,95 @@
+{
+  "policy": "Target: hands-on AI, backend/data-platform or forward-deployed engineering, with an experience range overlapping 0\u20133 years and no explicit senior/staff/principal/leadership scope. Adjacent QA, enterprise IT administration, web-marketing/frontend, sales and commercial partnerships excluded. Country-level India geographic route scored independently; not candidate eligibility. Labels locked before signals execution.",
+  "postings": 34,
+  "implementation_sha256": "2033a81f190cf062c43e708919ece1615af31f004134b65947d494eb7564f5fa",
+  "metrics": {
+    "title_early_career": {
+      "scored": 34,
+      "true_positives": 1,
+      "false_positives": 5,
+      "false_negatives": 2,
+      "precision": 0.16666666666666666,
+      "recall": 0.3333333333333333,
+      "f1": 0.2222222222222222,
+      "unknown_selected": 0
+    },
+    "context": {
+      "scored": 34,
+      "true_positives": 3,
+      "false_positives": 2,
+      "false_negatives": 0,
+      "precision": 0.6,
+      "recall": 1.0,
+      "f1": 0.75,
+      "unknown_selected": 0
+    }
+  },
+  "source_yield": {
+    "commvault": {
+      "title_early_career": {
+        "scored": 13,
+        "true_positives": 1,
+        "false_positives": 1,
+        "false_negatives": 0,
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.6666666666666666,
+        "unknown_selected": 0
+      },
+      "context": {
+        "scored": 13,
+        "true_positives": 1,
+        "false_positives": 1,
+        "false_negatives": 0,
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.6666666666666666,
+        "unknown_selected": 0
+      }
+    },
+    "saucelabs": {
+      "title_early_career": {
+        "scored": 8,
+        "true_positives": 0,
+        "false_positives": 1,
+        "false_negatives": 1,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "unknown_selected": 0
+      },
+      "context": {
+        "scored": 8,
+        "true_positives": 1,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "unknown_selected": 0
+      }
+    },
+    "turing": {
+      "title_early_career": {
+        "scored": 13,
+        "true_positives": 0,
+        "false_positives": 3,
+        "false_negatives": 1,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "unknown_selected": 0
+      },
+      "context": {
+        "scored": 13,
+        "true_positives": 1,
+        "false_positives": 1,
+        "false_negatives": 0,
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.6666666666666666,
+        "unknown_selected": 0
+      }
+    }
+  }
+}
