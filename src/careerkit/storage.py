@@ -198,12 +198,16 @@ class Store:
         finally:
             db.close()
 
-    def profile(self) -> Profile:
+    def optional_profile(self) -> Profile | None:
         with self.connect() as db:
             row = db.execute("SELECT data FROM profiles ORDER BY revision DESC LIMIT 1").fetchone()
-        if not row:
+        return Profile.model_validate_json(row[0]) if row else None
+
+    def profile(self) -> Profile:
+        profile = self.optional_profile()
+        if profile is None:
             raise ValueError("No profile. Run career profile import or career profile load first.")
-        return Profile.model_validate_json(row[0])
+        return profile
 
     def save_profile(self, profile: Profile) -> Profile:
         with self.connect() as db:

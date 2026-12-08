@@ -16,7 +16,7 @@ import typer
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field
 
-from careerkit.eligibility import india_route
+from careerkit.eligibility import advertised_route, india_route
 from careerkit.jobs import (
     AshbyProvider,
     FreehireProvider,
@@ -623,9 +623,20 @@ def prior_roles(runs: Path, state: dict, issues: list[str]) -> set[str]:
     return occupied
 
 
+def _search_profile_digest(profile):
+    # Residence annotates results and does not change search scope or professional fit.
+    payload = profile.model_dump_json(
+        exclude={"revision": True, "preferences": {"residence_countries"}}
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
 def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
     profile = store.profile()
-    if state["profile_sha256"] != hashlib.sha256(profile.model_dump_json().encode()).hexdigest():
+    if state["profile_sha256"] not in {
+        _search_profile_digest(profile),
+        hashlib.sha256(profile.model_dump_json().encode()).hexdigest(),
+    }:
         raise ValueError(
             "Candidate profile changed. Start a fresh search to evaluate current evidence."
         )
@@ -664,6 +675,10 @@ def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
                     if access["status"] != "eligible":
                         reason = "Updated posting needs location or sponsorship review"
                 if not reason:
+                    if not state["config"].get("india_eligible"):
+                        item["access"] = advertised_route(
+                            job, profile.preferences.residence_countries
+                        )
                     item.update(
                         company=job.company,
                         title=job.title,
@@ -734,7 +749,11 @@ def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
                         **(
                             {"access": india_route(job, state["config"].get("current_city"))}
                             if state["config"].get("india_eligible")
-                            else {}
+                            else {
+                                "access": advertised_route(
+                                    job, profile.preferences.residence_countries
+                                )
+                            }
                         ),
                         "matches": candidate.matches,
                         "gaps": candidate.gaps,
@@ -870,9 +889,7 @@ def run_batch(config: dict | None, run_id: str, park: list[str]) -> None:
                 "id": run_id,
                 "created": now(),
                 "config": config,
-                "profile_sha256": hashlib.sha256(
-                    store.profile().model_dump_json().encode()
-                ).hexdigest(),
+                "profile_sha256": _search_profile_digest(store.profile()),
                 "sources": {},
                 "review": [],
                 "skipped": [],
@@ -971,6 +988,13 @@ def search(
     """Run a new live search against the specified sources and checkpoint progress."""
     if provider not in ("greenhouse", "lever", "lever-eu", "ashby", "freehire"):
         raise typer.BadParameter("Choose freehire, greenhouse, lever, lever-eu or ashby")
+    if provider == "freehire" and not (query or board or role or location):
+        try:
+            query = Store().profile().preferences.roles
+        except ValueError as exc:
+            raise typer.BadParameter(
+                "Supply --query or configure target roles in your profile"
+            ) from exc
     if provider == "freehire" and (board or role or location or not query):
         raise typer.BadParameter("Freehire requires --query and accepts --country")
     if provider != "freehire" and (query or country or seniority or work_mode or not board):

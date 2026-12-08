@@ -149,3 +149,39 @@ def india_route(job: Job, current_city: str | None = None) -> dict[str, str]:
         "needs_review",
         restriction or sponsored or denied or location or "No stated hiring location",
     )
+
+
+def advertised_route(job: Job, residences=()) -> dict[str, str]:
+    """Describe public geographic scope; residence alone does not prove authorization."""
+    location = job.location or ""
+    sentences = [s.strip() for s in re.split(r"[\n.!;]+", job.description) if s.strip()]
+    lines = [location, *sentences]
+    restricted = any(_RESTRICTION.search(s) or _INDIA_EXCLUDED.search(s) for s in lines)
+    for line in lines:
+        if "?" in line or _CONDITIONAL.search(line):
+            continue
+        if (
+            not restricted
+            and job.arrangement != "onsite"
+            and (
+                _GLOBAL.search(line)
+                or (
+                    line == location
+                    and job.arrangement == "remote"
+                    and location.casefold() == "worldwide"
+                )
+            )
+        ):
+            return {"status": "advertised", "route": "worldwide-remote", "evidence": line[:320]}
+        if _SPONSOR.search(line) and not any(_NO_SPONSOR.search(s) for s in lines):
+            return {"status": "advertised", "route": "sponsored", "evidence": line[:320]}
+    if any(
+        c.strip() and re.search(r"\b" + re.escape(c.strip()) + r"\b", location, re.I)
+        for c in residences
+    ):
+        return {"status": "unverified", "route": "residence_location", "evidence": location}
+    return {
+        "status": "unknown",
+        "route": "unknown",
+        "evidence": location or "No explicit hiring location",
+    }

@@ -101,3 +101,23 @@ def test_monthly_thread_waits_entire_robots_delay(monkeypatch):
     assert waits == [30]
     with pytest.raises(security.FetchError):
         security._robots_allowed("https://example.org/item?id=123")
+
+
+def test_global_default_keeps_overseas_and_senior_nonengineering_roles(tmp_path, monkeypatch):
+    job = Job(
+        title="Senior Product Designer",
+        description="Design research",
+        location="Paris, France",
+        source_url="https://example.org/design",
+    )
+
+    class Board:
+        def search(self, board):
+            return [job]
+
+    monkeypatch.setitem(discovery.PROVIDERS, "ashby", Board)
+    store = Store(tmp_path / "store")
+    discovery.add_board(store, "ashby", "fiction", "", "manual")
+    run = discovery.refresh(store)["run"]
+    (row,) = discovery.results(store, run, "profile", "all", 0, 10)["rows"]
+    assert row["title"] == job.title and row["access"]["status"] == "unknown"

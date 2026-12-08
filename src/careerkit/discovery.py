@@ -4,8 +4,9 @@ import hashlib
 import re
 from uuid import uuid4
 
-from careerkit.eligibility import india_route
+from careerkit.eligibility import advertised_route, india_route
 from careerkit.jobs import AshbyProvider, GreenhouseProvider, LeverProvider, canonical_url
+from careerkit.matching import evaluate
 from careerkit.models import Job, now
 
 TITLE = re.compile(
@@ -22,7 +23,7 @@ PROVIDERS = {
     "lever": LeverProvider,
     "lever-eu": lambda: LeverProvider(europe=True),
 }
-METHODS = ("title", "project", "union", "intersection", "context")
+METHODS = ("profile", "title", "project", "union", "intersection", "context")
 ROUTES = ("all", "india", "worldwide-remote", "sponsored", "unknown")
 
 
@@ -147,6 +148,14 @@ def refresh(store):
 def results(store, run, method, route, offset, limit, early_career=False, phrases=()):
     if method not in METHODS or route not in ROUTES:
         raise ValueError(f"Choose method from {METHODS} and route from {ROUTES}")
+    profile = store.optional_profile()
+    roles = profile.preferences.roles if profile else []
+    skills = (
+        [fact.text for fact in profile.facts if fact.approved and fact.category == "skill"]
+        if profile
+        else []
+    )
+    residences = profile.preferences.residence_countries if profile else []
     rows = []
     with store.connect() as db:
         postings = db.execute(
@@ -163,20 +172,28 @@ def results(store, run, method, route, offset, limit, early_career=False, phrase
             )
             if matched:
                 flags["project"] = True
+            title_hits = [
+                role for role in roles if role.strip() and role.casefold() in job.title.casefold()
+            ]
+            skill_hits = [
+                skill
+                for skill in skills
+                if re.search(r"(?<!\w)" + re.escape(skill) + r"(?!\w)", job.description, re.I)
+            ]
             if not {
                 **flags,
+                "profile": True,
                 "union": any(flags.values()),
                 "intersection": all(flags.values()),
                 "context": context_match(job) if method == "context" else False,
             }[method]:
                 continue
-            access = india_route(job)
-            group = {
-                "india_location": "india",
-                "india_remote": "india",
-                "remote_from_india": "worldwide-remote",
-                "visa_sponsorship": "sponsored",
-            }.get(access["route"], access["status"])
+            access = india_route(job) if route == "india" else advertised_route(job, residences)
+            group = (
+                "india"
+                if access["route"] in ("india_location", "india_remote")
+                else access["route"]
+            )
             if route != "all" and route != group:
                 continue
             evidence = PROJECT.search(job.description)
@@ -187,8 +204,18 @@ def results(store, run, method, route, offset, limit, early_career=False, phrase
                     "url": job.source_url,
                     "change": change,
                     "signals": flags,
+                    **(
+                        {"fit_score": evaluate(profile, job)["score"]}
+                        if method == "profile" and profile
+                        else {}
+                    ),
+                    "profile_matches": (title_hits + skill_hits)[:5],
                     "phrase": matched or (evidence[0] if evidence else None),
                     "access": access,
                 }
             )
+    if method == "profile":
+        rows.sort(
+            key=lambda row: (len(row["profile_matches"]), row.get("fit_score", 0)), reverse=True
+        )
     return {"total": len(rows), "rows": rows[offset : offset + limit]}

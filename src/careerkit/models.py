@@ -120,6 +120,9 @@ class Fact(Model):
 
 
 class Preferences(Model):
+    residence_countries: list[str] = Field(
+        default_factory=list, exclude_if=lambda countries: not countries
+    )
     roles: list[str] = Field(default_factory=list)
     seniority: str | None = None
     locations: list[str] = Field(default_factory=list)

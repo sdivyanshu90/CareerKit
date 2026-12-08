@@ -303,14 +303,18 @@ visual PDF review and interactive host behavior need human judgment.
 [Roadmap](docs/roadmap.md) · [Progress/resumption log](docs/PROGRESS.md) ·
 [Changelog](CHANGELOG.md) · [Attribution](NOTICE.md)
 
-### International discovery for an India-authorized candidate
+### Start worldwide
+
+Run `uv run career batch search` to search worldwide using your profile's target roles, or supply one or more `--query` terms. Codex presents the first results before asking an optional question about countries of residence. Skip it and discovery continues globally. To save a supplied answer use, for example, `uv run career profile residence Canada Kenya`. Residence annotates advertised locations; it grants no work authorization and adds no country filter. Watchlist results default to profile-based ranking across all locations and seniority levels.
+
+### Optional screening for an India-authorized candidate
 
 Search overseas as well as Indian openings by leaving the catalogue country unrestricted. CareerKit can screen the advertised work location, explicit remote hiring area and visa sponsorship before shortlisting. Supply a current city if the employer requires existing residence.
 
 ```bash
 uv run career batch search --query "AI Engineer" --query "Forward Deployed Engineer" --india-eligible --current-city Mumbai --count 10
 uv run career batch uncertain RUN_ID --limit 5
-uv run career jobs access JOB_ID --current-city Mumbai
+uv run career jobs access JOB_ID --india-eligible --current-city Mumbai
 ```
 
 A positive route is evidence from a posting. Professional fit, any unstated employer policy and individual visa decisions still require review. The location gate is opt-in and currently covers English-language evidence for India-authorized candidates. See the [public-posting benchmark](docs/eligibility-benchmark.md) and [optional OpenCode Browse handoff](docs/browser.md).
@@ -339,4 +343,4 @@ Refresh checks each followed board and reports new, changed, reopened and unchan
 
 See the [method evaluation](docs/method-benchmark.md) for measured precision and recall and the [live query comparison](docs/discovery-query-benchmark.md) for retrieval yield.
 
-The default `context` method combines engineering-title variants with technical evidence and screens explicit seniority. It recovered one additional early-career-family role in an independent Ashby sample. Use title search alongside it when reviewing broader opportunities. The [holdout evaluation](docs/context-benchmark.md) includes failures and experience-label limitations.
+The optional `context` method combines engineering-title variants with technical evidence and screens explicit seniority. It recovered one additional early-career-family role in an independent Ashby sample. Use title search alongside it when reviewing broader opportunities. The [holdout evaluation](docs/context-benchmark.md) includes failures and experience-label limitations.

@@ -20,7 +20,7 @@ from careerkit.applications import (
 from careerkit.batch_progress import live_progress
 from careerkit.batches import batch_cli
 from careerkit.browser import browser_cli
-from careerkit.eligibility import india_route
+from careerkit.eligibility import advertised_route, india_route
 from careerkit.interview import prepare
 from careerkit.jobs import (
     AshbyProvider,
@@ -153,6 +153,20 @@ def profile_paste():
 @guarded
 def profile_show():
     output(Store().profile().model_dump())
+
+
+@profiles.command("residence")
+@guarded
+def profile_residence(countries: list[str] = typer.Argument(...)):
+    """Record the candidate's stated countries of residence without filtering searches."""
+    values = list(dict.fromkeys(c.strip() for c in countries))
+    if not all(values):
+        raise ValueError("Supply at least one country name")
+    store = Store()
+    profile = store.profile()
+    profile.preferences.residence_countries = values
+    store.save_profile(profile)
+    output({"residence_countries": values, "search_scope": "global"})
 
 
 @profiles.command("export")
@@ -417,15 +431,19 @@ def job_update(job_id: str, path: Path):
 
 @jobs.command("access")
 @guarded
-def job_access(job_id: str, current_city: str | None = None):
-    """Explain advertised hiring access for a candidate authorized to work in India."""
-    job = Store().job(job_id)
+def job_access(job_id: str, current_city: str | None = None, india_eligible: bool = False):
+    """Explain advertised geographic scope; opt into the India authorization assessment."""
+    store = Store()
+    job = store.job(job_id)
+    profile = store.optional_profile()
     output(
         {
             "source_url": job.source_url,
             "title": job.title,
             "location": job.location,
-            "eligibility": india_route(job, current_city),
+            "eligibility": india_route(job, current_city)
+            if india_eligible
+            else advertised_route(job, profile.preferences.residence_countries if profile else []),
         }
     )
 
@@ -868,8 +886,8 @@ def watch_refresh():
 @guarded
 def watch_results(
     run: str,
-    method: str = "context",
-    early_career: bool = typer.Option(True, help="Exclude explicitly senior or leadership titles"),
+    method: str = "profile",
+    early_career: bool = typer.Option(False, help="Exclude explicitly senior or leadership titles"),
     phrase: list[str] = typer.Option(
         None, help="Additional project phrases searched in descriptions"
     ),

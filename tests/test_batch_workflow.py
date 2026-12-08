@@ -44,7 +44,7 @@ def private_store(tmp_path, monkeypatch):
 
 
 def invoke(monkeypatch, args):
-    command = ["resume", *args[1:]] if args[0] == "--resume" else ["search", *args]
+    command = ["resume", *args[1:]] if args[:1] == ["--resume"] else ["search", *args]
     return apply_batch.batch_cli(args=command, standalone_mode=False) or 0
 
 
@@ -547,3 +547,34 @@ def test_india_access_gate_routes_review_and_exclusion(private_store, monkeypatc
     assert (
         state["sources"]["0"]["exclusions"]["Advertised location or authorization restriction"] == 1
     )
+
+
+def test_profile_role_search_stays_global_with_known_residences(private_store, monkeypatch):
+    profile = private_store.profile()
+    profile.preferences.roles = ["Product Designer"]
+    profile.preferences.residence_countries = ["Kenya", "Canada"]
+    private_store.save_profile(profile)
+    calls = []
+
+    def source(config, term):
+        calls.append((config["countries"], config["india_eligible"], term))
+        return []
+
+    monkeypatch.setattr(apply_batch, "live_search", source)
+    invoke(monkeypatch, [])
+    assert calls == [([], False, "Product Designer")]
+
+
+def test_optional_residence_after_first_search_does_not_invalidate_run(private_store, monkeypatch):
+    from typer.testing import CliRunner
+
+    from careerkit.cli import app
+
+    monkeypatch.setattr(apply_batch, "live_search", lambda *_: [role(1)])
+    invoke(monkeypatch, ["--query", "backend"])
+    (run,) = checkpoints(private_store)
+    reply = CliRunner().invoke(app, ["profile", "residence", "Kenya", "Canada"])
+    assert reply.exit_code == 0
+    invoke(monkeypatch, ["--resume", run["id"]])
+    (updated,) = checkpoints(private_store)
+    assert updated["id"] == run["id"] and updated["config"]["countries"] == []
