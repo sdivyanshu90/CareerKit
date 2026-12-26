@@ -371,6 +371,77 @@ def test_post_destination_must_be_reviewed_and_included_in_plan(tmp_path):
     assert built["plan"].steps[0].action.destination == action.destination
 
 
+@pytest.fixture
+def upload_transition(tmp_path):
+    case = portal_fixture(tmp_path)
+    original = case.descriptor.actions[0]
+    original.destination = URL
+    original.method = "post"
+    after = case.descriptor.model_dump(mode="json")
+    after["actions"][0]["selector"] = "#submit-after-upload"
+    after["actions"].insert(0, {"selector": "#remove", "label": "Remove file", "type": "button"})
+    case.mapping["steps"][0]["after_upload"] = FormDescriptor.model_validate(after).model_dump(
+        mode="json"
+    )
+    return case
+
+
+def test_review_binds_both_form_hashes_and_the_relocated_submit(upload_transition):
+    case = upload_transition
+    after = FormDescriptor.model_validate(case.mapping["steps"][0]["after_upload"])
+    built = build(case)
+    step = built["plan"].steps[0]
+    assert step.form_sha256 == descriptor_digest(case.descriptor)
+    assert step.action_selector == "#submit"
+    assert step.after_upload.form_sha256 == descriptor_digest(after) != step.form_sha256
+    assert step.after_upload.action == after.actions[1]
+    assert built["review"]["steps"][0]["after_upload"] == {
+        "form_sha256": descriptor_digest(after),
+        "action": after.actions[1].model_dump(mode="json"),
+    }
+
+
+@pytest.mark.parametrize(
+    "change", ["url", "fields", "ambiguous", "label", "method", "type", "destination"]
+)
+def test_upload_transition_rejects_changed_questions_or_submit(upload_transition, change):
+    case = upload_transition
+    after = case.mapping["steps"][0]["after_upload"]
+    submit = after["actions"][1]
+    other = "https://example.org/jobs/other"
+    # Allowing navigation to another URL must not permit a different form or action.
+    case.mapping["allowed_urls"].append(other)
+    if change == "url":
+        after["url"] = other
+    elif change == "fields":
+        after["fields"][0]["label"] = "Manager email"
+    elif change == "ambiguous":
+        after["actions"].append({**submit, "selector": "#duplicate-submit"})
+    else:
+        submit[change] = {
+            "label": "Submit and join talent pool",
+            "method": "get",
+            "type": "button",
+            "destination": other,
+        }[change]
+    with pytest.raises(ValueError):
+        build(case)
+
+
+def test_upload_transition_requires_an_actual_approved_file(upload_transition):
+    case = upload_transition
+    step = case.mapping["steps"][0]
+    for field in case.descriptor.fields:
+        if field.type == "file":
+            field.required = False
+    step["after_upload"]["fields"] = case.descriptor.model_dump(mode="json")["fields"]
+    step["fields"]["resume"] = {"kind": "blank"}
+    with pytest.raises(ValueError):
+        build(case)
+    del step["after_upload"]
+    assert build(case)["values"][0]["resume"] is None
+
+
 def test_multiple_forms_reach_clear_plan_error(tmp_path):
     fixture = portal_fixture(tmp_path)
     data = fixture.descriptor.model_dump(mode="json")

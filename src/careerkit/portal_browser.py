@@ -411,16 +411,17 @@ def _verify_value(locator, field, expected: str | None) -> None:
         raise PortalBrowserError("value_mismatch", f"Value changed for {field.label}")
 
 
-def _check_form(page, step) -> None:
+def _check_form(page, step, *, populated: bool = False) -> None:
     _reject_captcha(page)
     descriptor = _descriptor(page)
-    if descriptor.url != step.url or descriptor_digest(descriptor) != step.form_sha256:
+    expected_hash = step.populated_sha256 if populated else step.form_sha256
+    if descriptor.url != step.url or descriptor_digest(descriptor) != expected_hash:
         raise PortalBrowserError("form_changed", "The portal form or destination changed")
 
 
 def _check_populated(page, step, expected: dict[str, str | None]) -> None:
     # A subsequent fill or a long review prompt can change previously checked controls.
-    _check_form(page, step)
+    _check_form(page, step, populated=True)
     for field in step.fields:
         locator = page.locator(field.selector)
         if locator.count() != 1:
@@ -428,7 +429,7 @@ def _check_populated(page, step, expected: dict[str, str | None]) -> None:
         _verify_value(locator, field, expected[field.key])
         if not locator.evaluate("el => !el.willValidate || el.validity.valid"):
             raise PortalBrowserError("field_invalid", f"The portal rejected {field.label}")
-    action = page.locator(step.action_selector)
+    action = page.locator(step.populated_selector)
     if action.count() != 1 or not action.is_visible() or not action.is_enabled():
         raise PortalBrowserError("action_changed", "The reviewed action is unavailable")
     if confirmation := step.wait.confirmation:
@@ -529,7 +530,7 @@ def execute(
                     approval = before_action(
                         {
                             "step_index": index,
-                            "form_sha256": step.form_sha256,
+                            "form_sha256": step.populated_sha256,
                             "review": reservation["review"],
                         }
                     )
@@ -540,7 +541,7 @@ def execute(
                         )
                     verify_reservation(store, plan, attempt_id, plan_sha256, review_sha256)
                     _check_populated(page, step, expected_values)
-                    page.locator(step.action_selector).click(timeout=timeout)
+                    page.locator(step.populated_selector).click(timeout=timeout)
                     if step.wait.observe_seconds:
                         # There is no trusted success predicate. Leave the result
                         # visible and never infer delivery from navigation or elapsed time.

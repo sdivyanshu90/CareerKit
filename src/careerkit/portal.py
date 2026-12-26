@@ -150,13 +150,29 @@ class Wait(Model):
         return self
 
 
+class AttachedForm(Model):
+    """A second exact, reviewed form state after attaching a verified file."""
+
+    form_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    action: FormAction
+
+
 class StepPlan(Model):
     url: str = Field(min_length=1, max_length=4096)
     form_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     fields: list[PlannedField] = Field(max_length=200)
     action_selector: str = Field(min_length=1, max_length=1024)
     action: FormAction | None = None
+    after_upload: AttachedForm | None = None
     wait: Wait
+
+    @property
+    def populated_selector(self) -> str:
+        return self.after_upload.action.selector if self.after_upload else self.action_selector
+
+    @property
+    def populated_sha256(self) -> str:
+        return self.after_upload.form_sha256 if self.after_upload else self.form_sha256
 
 
 class PortalPlan(Model):
@@ -178,7 +194,12 @@ def descriptor_digest(descriptor: FormDescriptor) -> str:
 
 
 def plan_digest(plan: PortalPlan) -> str:
-    return canonical_digest(plan.model_dump(mode="json"))
+    data = plan.model_dump(mode="json")
+    # Keep stored single-state plan hashes stable across the upgrade.
+    for step in data["steps"]:
+        if step["after_upload"] is None:
+            del step["after_upload"]
+    return canonical_digest(data)
 
 
 def _application(store: Store, job_id: str):
@@ -330,6 +351,8 @@ def build_review(plan: PortalPlan, values: dict[int, dict[str, str | None]]) -> 
                 "wait": step.wait.model_dump(mode="json"),
             }
         )
+        if step.after_upload:
+            steps[-1]["after_upload"] = step.after_upload.model_dump(mode="json")
     return {
         "job_id": plan.job_id,
         "package_version": plan.package_version,
@@ -387,6 +410,27 @@ def _validated_urls(
     if extra_origins and not (mapping.get("origin_note") or "").strip():
         raise ValueError("Additional origins require an explicit candidate origin_note")
     return allowed_urls, allowed_origins
+
+
+def _attached_form(
+    before: FormDescriptor, raw: dict, action: FormAction, fields: list[PlannedField]
+) -> AttachedForm:
+    """Allow a moved button only when the exact second state was reviewed in advance."""
+    after = FormDescriptor.model_validate(raw)
+    if not any(f.type == "file" and f.source.kind == "file" for f in fields):
+        raise ValueError("An attachment state requires a verified upload")
+    if after.url != before.url or after.form_count != 1 or after.fields != before.fields:
+        raise ValueError("An upload must preserve the URL, form and exact input fields")
+    for descriptor in (before, after):
+        if len({a.selector for a in descriptor.actions}) != len(descriptor.actions):
+            raise ValueError("Attachment action selectors must be unique")
+        matches = [a for a in descriptor.actions if a.label == action.label]
+        if (
+            len(matches) != 1
+            or matches[0].model_copy(update={"selector": action.selector}) != action
+        ):
+            raise ValueError("An upload must preserve the unique reviewed action and destination")
+    return AttachedForm(form_sha256=descriptor_digest(after), action=matches[0])
 
 
 def build_plan(
@@ -512,6 +556,11 @@ def build_plan(
                 fields=planned_fields,
                 action_selector=action_selector,
                 action=action,
+                after_upload=(
+                    _attached_form(descriptor, raw_step["after_upload"], action, planned_fields)
+                    if "after_upload" in raw_step
+                    else None
+                ),
                 wait=wait,
             )
         )

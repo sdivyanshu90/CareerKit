@@ -70,6 +70,19 @@ fictional fixtures and intercepted HTTPS pages. Live employer acceptance varies.
    nonempty value, checked box or existing upload blocks the attempt. Required
    fields need an approved value. Never infer consent from a default selection.
 
+   **Forms that move Submit after an attachment.** When a separate offline
+   inspection with a fictional attachment establishes the exact second form
+   descriptor, put that complete descriptor object in the mapping step's
+   optional `after_upload` field. Keep the blank descriptor as the CLI input.
+   Never send a test file to a live board. The URL, single form, fields,
+   unique action label, type, destination and method must stay identical.
+   For example, an extra Replace button may move Submit to a new selector.
+   Review both hashes and both selectors before authorizing an attempt.
+   The browser checks the first state before filling and requires the second
+   state both before and after the candidate's final confirmation. Without
+   this option the original hash must match throughout. Stop and move on if
+   an unexpected change occurs. An existing attempt cannot be replayed.
+
 3. **Bind and review the exact plan.** Run:
 
    ```bash

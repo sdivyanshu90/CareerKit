@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,7 @@ def chromium_page():
     sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
     with sync_playwright() as playwright:
         instance = playwright.chromium.launch(headless=True, chromium_sandbox=True)
-        page = instance.new_page()
+        page = instance.new_context().new_page()
         yield page
         instance.close()
 
@@ -338,3 +339,113 @@ def test_dynamic_form_rechecks_field_value_and_destination(chromium_page):
     page.locator("form").evaluate("el => el.action='/other'")
     with pytest.raises(PortalBrowserError, match="destination changed"):
         browser._check_populated(page, step, values)
+
+
+@pytest.mark.parametrize("change_during_review", [False, True])
+def test_reviewed_upload_moves_submit_and_rechecks_before_click(
+    chromium_page, tmp_path, monkeypatch, change_during_review
+):
+    """A Replace button takes the old Submit selector after attaching the PDF."""
+    from playwright import sync_api
+
+    html = """
+        <form method="post" onsubmit="event.preventDefault(); document.querySelector('#done').hidden=false">
+          <label>Resume <input name="resume" type="file" required></label>
+          <button type="submit">Submit application</button>
+        </form>
+        <p id="done" hidden>Fictional employer received application</p>
+        <script>
+          document.querySelector('input').onchange = () => {
+            const replace = document.createElement('button');
+            replace.type = 'button';
+            replace.textContent = 'Replace';
+            document.querySelector('button').before(replace);
+          };
+          document.addEventListener('click', event => console.log(event.target.textContent));
+        </script>
+    """
+    context = chromium_page.context
+    context.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+    chromium_page.goto(URL)
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"Fictional PDF for the attachment fixture")
+    before = _descriptor(chromium_page)
+    chromium_page.locator("input").set_input_files(resume)
+    after = _descriptor(chromium_page)
+    replace, moved_submit = after.actions
+    assert before.fields == after.fields
+    assert replace.selector == before.actions[0].selector != moved_submit.selector
+    field = PlannedField(
+        **before.fields[0].model_dump(),
+        source=Source(
+            kind="file", path=str(resume), sha256=hashlib.sha256(resume.read_bytes()).hexdigest()
+        ),
+    )
+    step = StepPlan(
+        url=URL,
+        form_sha256=descriptor_digest(before),
+        fields=[field],
+        action_selector=before.actions[0].selector,
+        action=before.actions[0],
+        after_upload={"form_sha256": descriptor_digest(after), "action": moved_submit},
+        wait=Wait(
+            confirmation=Confirmation(
+                selector="#done", text_contains="Fictional employer received application"
+            )
+        ),
+    )
+    plan = PortalPlan(
+        job_id="fictional-upload",
+        package_version=1,
+        package_sha256="1" * 64,
+        export_directory=str(tmp_path),
+        allowed_urls=[URL],
+        allowed_origins=["https://example.org"],
+        steps=[step],
+    )
+    values = {0: {field.key: str(resume)}}
+    reservation = {
+        "attempt_id": "fictional",
+        "values": values,
+        "review": build_review(plan, values),
+    }
+    # Reuse the sandboxed fixture browser. execute opens its own fresh page.
+    monkeypatch.setattr(sync_api, "sync_playwright", nullcontext)
+    monkeypatch.setattr(browser, "_launch", lambda *_: (context, context.browser))
+    monkeypatch.setattr(browser, "reserve_submission", lambda *_: reservation)
+    monkeypatch.setattr(browser, "verify_reservation", lambda *_: None)
+    monkeypatch.setattr(browser, "finish_submission", lambda *args, **kwargs: None)
+    clicks = []
+    context.on("console", lambda message: clicks.append(message.text))
+    reviews = []
+
+    def approve(event):
+        reviews.append(event)
+        if change_during_review:
+            context.pages[-1].locator("form").evaluate("form => form.action='/other-job'")
+        return True
+
+    store = Store(tmp_path / "state")
+
+    def submit():
+        return execute(
+            store,
+            plan,
+            "plan",
+            "review",
+            "Fictional approval",
+            str(store.root / "browser-profiles" / "fictional"),
+            before_action=approve,
+            timeout=3000,
+            url_validator=pinned_target,
+        )
+
+    if change_during_review:
+        with pytest.raises(PortalBrowserError) as caught:
+            submit()
+        assert caught.value.code == "form_changed"
+        assert clicks == []
+    else:
+        assert submit()["state"] == "acknowledgement_observed"
+        assert clicks == ["Submit application"]
+    assert len(reviews) == 1

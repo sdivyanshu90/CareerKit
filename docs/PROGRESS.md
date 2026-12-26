@@ -484,3 +484,8 @@ warning. A fictional regression covers both cases.
 ### 2026-12-26 · Windows skill validation
 
 - The Windows runner decoded the discovery skill using CP1252 and failed on a closing quote. Reproduced the locale dependency in both Markdown readers with `LC_ALL=C PYTHONUTF8=0 PYTHONCOERCECLOCALE=0`. The skill and campaign walkthrough tests now read UTF-8 explicitly. All seven tests passed under both the C and default locales. Ruff lint and formatting passed.
+
+### 2026-12-26 · Attachment controls
+
+- An upload can insert a Replace button at the original Submit selector. The optional `after_upload` descriptor binds the exact second form hash and relocated action into the reviewed plan. Both states require the same URL, single form, fields, action label, type, method and destination. Previously stored single-state plans retain their hashes.
+- Added nine planner checks and two intercepted Chromium cases. The tests verify a moved submit control, reject ambiguous actions and prevent clicks on a changed destination during final review. All 607 tests passed locally with Chromium enabled, along with Ruff lint and format checks. These tests use fictional forms and confer no submission credit.
