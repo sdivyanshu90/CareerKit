@@ -341,6 +341,26 @@ def test_dynamic_form_rechecks_field_value_and_destination(chromium_page):
         browser._check_populated(page, step, values)
 
 
+def test_hidden_inputs_cannot_shadow_native_form_destination_or_method(chromium_page):
+    html = """
+        <form action="/jobs/one/applications" method="POST">
+          <input type="hidden" name="action" value="fictional-hidden-action">
+          <input type="hidden" name="method" value="fictional-hidden-method">
+          <label>Name <input name="candidate"></label>
+          <button type="submit">Submit application</button>
+          <button type="submit" formaction="/jobs/one/preview">Preview</button>
+        </form>
+    """
+    chromium_page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+    chromium_page.goto(URL)
+    captured = _descriptor(chromium_page)
+    submit, preview = captured.actions
+    assert submit.method == preview.method == "post"
+    assert submit.destination == "https://example.org/jobs/one/applications"
+    assert preview.destination == "https://example.org/jobs/one/preview"
+    assert "fictional-hidden" not in captured.model_dump_json()
+
+
 @pytest.fixture
 def application_with_inactive_forms(chromium_page):
     """Include controls associated through HTML's form attribute, outside the form."""

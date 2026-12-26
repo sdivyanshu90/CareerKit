@@ -108,6 +108,10 @@ _DESCRIPTOR_JS = r"""
     });
   });
   const actions = [];
+  // Named form elements (including hidden routing fields named "action")
+  // can shadow the native properties. Bind the browser's resolved destination.
+  const nativeForm = (form, key) =>
+    Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, key).get.call(form);
   buttons.forEach((el, index) => {
     if (!visible(el) || (active && el.form !== active)) return;
     el.setAttribute('data-ck-portal-action', String(index));
@@ -116,8 +120,8 @@ _DESCRIPTOR_JS = r"""
       selector: `[data-ck-portal-action="${index}"]`,
       label: compact(el.innerText || el.value || el.getAttribute('aria-label') || el.textContent) || `action-${index}`,
       type: (el.type || el.tagName).toLowerCase(),
-      destination: form ? (el.hasAttribute('formaction') ? el.formAction : form.action) : null,
-      method: form ? (el.hasAttribute('formmethod') ? el.formMethod : form.method) : null,
+      destination: form ? (el.hasAttribute('formaction') ? el.formAction : nativeForm(form, 'action')) : null,
+      method: form ? (el.hasAttribute('formmethod') ? el.formMethod : nativeForm(form, 'method')) : null,
     });
   });
   return {

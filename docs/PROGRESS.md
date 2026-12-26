@@ -495,3 +495,9 @@ warning. A fictional regression covers both cases.
 - Fixed a capture failure on pages with hidden secondary forms. Chromium checks the native owner of exposed controls and submit buttons. Competing forms and unowned fields remain blocked. File controls with an explicitly linked, visible label in the same form now appear in the reviewed mapping.
 - Changed-form diagnostics distinguish initial fill, populated review and the final check. The error omits field contents and destinations. Reservation, confirmation and receipt rules are unchanged.
 - Reproduced the extra-form failure before the fix. All 614 tests passed with Chromium enabled, including seven new fictional browser cases. Ruff lint and formatting passed. No live applicant data or employer evidence belongs in this log.
+
+### 2026-12-26 · Large postings and native form destinations
+
+- Fixed imports of otherwise short postings wrapped in more than 200,000 characters of HTML. The importer removes hidden content, attributes and comments from oversized fetched HTML before parsing. It keeps section boundaries, checks the original for warnings, preserves the existing network and posting limits and rejects oversized visible content.
+- Read the browser's native form action and method when hidden routing inputs share their names. Button-specific overrides still take precedence. Existing plans fail closed on changed destinations.
+- Six new mock-fetch cases and one intercepted Chromium case passed. The browser-enabled suite passed all 621 tests. Ruff lint and format checks passed across 139 files.

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from typing import Protocol
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit, urlunsplit
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, Comment, Tag
 
 from careerkit.freehire_links import LISTING_PREFIX, listing_url, posting_links
 from careerkit.models import Job
@@ -58,6 +58,7 @@ _HTML_MARKUP = re.compile(
     r"</?(?:html|body|h[1-6]|p|div|ul|ol|li|br|span|strong|script|style|iframe|table)\b",
     re.I,
 )
+_MAX_POSTING_CHARS = 200_000
 
 
 def _hidden_node(node) -> bool:
@@ -408,7 +409,7 @@ def _locations_conflict(metadata: str, place: str) -> bool:
 
 def parse_job(text: str, title: str | None = None, company: str = "Unknown") -> Job:
     """Conservative structured labels; no inferred qualifications or salary figures."""
-    if len(text) > 200000:
+    if len(text) > _MAX_POSTING_CHARS:
         raise ValueError("Posting exceeds 200,000 characters")
     text = _posting_markup(text)
     original = text
@@ -1547,15 +1548,28 @@ def import_url(url: str) -> Job:
     # resolved HTTP response. Retain it only after verifying the role section.
     source = final._replace(fragment=final.fragment or parts.fragment).geturl()
     section = anchored_posting(response.text, source)
-    if section:
-        markup, title = section
-    else:
-        markup = response.text
+    large_html = (
+        response.content_type in {"text/html", "application/xhtml+xml"}
+        and len(response.text) > _MAX_POSTING_CHARS
+    )
+    markup, title = section or (response.text, None)
+    if large_html and len(markup) > _MAX_POSTING_CHARS:
+        # Scope anchors and remove hidden content before discarding attributes.
+        # Retain complete visible text and structural tags for the bounded parser.
+        soup = _visible_soup(markup)
+        for node in soup.find_all(True):
+            node.attrs.clear()
+        for comment in soup.find_all(string=lambda text: isinstance(text, Comment)):
+            comment.extract()
+        markup = str(soup)
+    if not section:
         soup = BeautifulSoup(markup, "html.parser")
         title_node = soup.find("h1") or soup.find("title")
         title = title_node.get_text(" ", strip=True) if title_node else None
     # Pass raw HTML to preserve heading/list structure; parse_job keeps plain description.
     job = parse_job(markup, title=title)
+    if large_html:
+        job.warnings = list(dict.fromkeys(content_warnings(response.text) + job.warnings))
     job.source = "url"
     job.source_url = source
     job.warnings.append(
