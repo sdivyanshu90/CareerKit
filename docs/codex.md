@@ -22,7 +22,8 @@ $career-setup Import my resume and help me check the extracted facts.
 $career-discover Import the job posting at <posting URL>.
 $career-rank Explain the match for the imported opportunity.
 $career-apply Create and review an application for <job ID>.
-$career-track Record that I submitted the application for <job ID>.
+$career-apply Submit 100 new job applications for roles matching my profile.
+$career-track Record my employer confirmation for <job ID> and check progress for <run ID>.
 $career-interview Help me prepare for an interview for <job ID>.
 ```
 
@@ -47,6 +48,20 @@ Skills coordinate onboarding, explanation, review and interview interaction. `uv
 `career init` prints the private storage path. A sandboxed Codex environment may require permission to write there. Keep real candidate data in private storage outside the checkout. Resume or profile information shared in a Codex conversation enters that session.
 
 Application generation uses approved evidence to draft a resume and letter. Corrections require renewed approval. The apply skill asks a separate native reviewer to inspect the final package when available. When the host only supports a single context, the skill calls for a separate review pass and discloses that limitation. The deterministic review and the candidate's approval of the exact version precede export. [Application review instructions](../.agents/skills/career-apply/references/review.md)
+
+Use `$career-discover` for a shortlist. For an application target, `$career-apply` starts
+`uv run career batch apply --count N` and advances the first eligible job to review.
+Keep the run ID. Ask Codex to continue that run or to use a specific existing
+shortlist. Codex checks `career batch status RUN_ID` and advances with
+`career batch next RUN_ID`. After the exact draft is approved, Codex can export it
+and prepare a supported employer form. Each portal plan needs its own authorization
+and a final decision from you at the populated-form prompt. If Codex cannot keep
+an interactive terminal open, run the reviewed submit command yourself in an
+interactive terminal before starting an attempt. [Campaign walkthrough](operating-rules.md)
+
+Supply the employer's confirmation to `$career-track` for receipt recording.
+`acknowledgement_observed` is a browser observation. Campaign totals credit
+unique board applications with recorded employer evidence.
 
 ## Interactive checks
 

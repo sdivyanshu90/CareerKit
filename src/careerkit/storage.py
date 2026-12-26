@@ -363,6 +363,19 @@ class Store:
     ):
         self.job(job_id)
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if (
+                status == Status.applied
+                and db.execute(
+                    "SELECT 1 FROM events WHERE job_id=? AND CASE WHEN json_valid(details) THEN "
+                    "json_extract(details,'$.workflow')='portal-submission-v1' END "
+                    "AND NOT EXISTS (SELECT 1 FROM submission_receipts WHERE job_id=?) LIMIT 1",
+                    (job_id, job_id),
+                ).fetchone()
+            ):
+                raise ValueError(
+                    "Record candidate-supplied employer confirmation with applications receipt add"
+                )
             db.execute(
                 "UPDATE applications SET status=?, applied_at=CASE WHEN ?='applied' THEN COALESCE(applied_at,?) ELSE applied_at END, follow_up=COALESCE(?,follow_up), interview_stage=COALESCE(?,interview_stage), outcome=COALESCE(?,outcome) WHERE job_id=?",
                 (status, status, now(), follow_up, interview_stage, outcome, job_id),
@@ -421,6 +434,14 @@ class Store:
             self.package(receipt.job_id, receipt.package_version)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute(
+                "SELECT 1 FROM events WHERE CASE WHEN json_valid(details) THEN "
+                "json_extract(details,'$.confirmation_sha256')=? END LIMIT 1",
+                (receipt.sha256,),
+            ).fetchone():
+                raise ValueError(
+                    "A browser acknowledgement is not a receipt. Supply separate employer confirmation"
+                )
             try:
                 cursor = db.execute(
                     "INSERT INTO submission_receipts(job_id,package_version,channel,kind,value,sha256,observed_at,note,created) "

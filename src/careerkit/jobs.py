@@ -1174,6 +1174,18 @@ def _lever_job(raw: dict, board: str, jobs_host: str = "jobs.lever.co") -> Job:
     if not source_url and not posting_id:
         raise FetchError("Lever posting has no source identifier; use manual import")
     job.source_url = source_url or f"https://{jobs_host}/{board}/{posting_id}"
+    # Lever returns a separate hosted form. Preserve the requisition and region
+    # when choosing it, even when a feed row contains an unrelated link.
+    apply_url = raw.get("applyUrl")
+    if isinstance(apply_url, str):
+        form = urlsplit(apply_url)
+        if (
+            form.scheme == "https"
+            and form.netloc == jobs_host
+            and form.path.rstrip("/") == f"/{board}/{posting_id}/apply"
+            and posting_id
+        ):
+            job.apply_url = apply_url
     job.source = "lever"
     job.location = (raw.get("categories") or {}).get("location") or job.location
     arrangement = {"remote": "remote", "hybrid": "hybrid", "on-site": "onsite"}

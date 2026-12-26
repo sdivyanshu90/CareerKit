@@ -150,6 +150,45 @@ def test_request_size_limit(monkeypatch):
         security._request(security.Target("https://example.com", "example.com", "8.8.8.8", "/"))
 
 
+def test_response_above_former_limit_is_accepted(monkeypatch):
+    body = b"x" * 2_000_001
+
+    class FakeResponse:
+        status = 200
+
+        def __init__(self):
+            self.offset = 0
+
+        def getheaders(self):
+            return [("Content-Length", str(len(body)))]
+
+        def read1(self, amount):
+            chunk = body[self.offset : self.offset + amount]
+            self.offset += len(chunk)
+            return chunk
+
+    class FakeConnection:
+        def __init__(self, target):
+            pass
+
+        def request(self, *args, **kwargs):
+            pass
+
+        def getresponse(self):
+            return FakeResponse()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(security, "_PinnedHTTPS", FakeConnection)
+    status, _, content = security._request(
+        security.Target("https://example.com", "example.com", "8.8.8.8", "/")
+    )
+    assert security.MAX_BYTES == 12_000_000
+    assert status == 200
+    assert content == body
+
+
 def test_manual_normalization_and_salary():
     job = jobs.parse_job("""Title: Software Engineer
 Company: Fictional Example

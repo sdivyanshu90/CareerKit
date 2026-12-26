@@ -6,7 +6,7 @@ Status: implemented, 2026-11-01. Independent community project.
 
 1. **Codex is the reasoning interface.** Native skills call an ordinary Python CLI.
    No model SDK, separate API credential, agent server or runtime compatibility layer.
-   CLI operation is offline except explicit job URL imports/searches. Codex itself may
+   Explicit searches, URL imports and approved portal actions use the network. Codex may
    process user-provided information remotely according to the user's Codex settings.
 2. **Validated facts instead of one prose profile.** Pydantic schema v1 contains
    contact, experience, achievement, skill, education, certification, project and link
@@ -20,10 +20,10 @@ Status: implemented, 2026-11-01. Independent community project.
    creates a fresh database atomically; migration 2 adds event detail snapshots for
    interview-stage, follow-up and outcome history. Migration 3 adds immutable posting
    revisions and backfills existing jobs. Migration 4 adds the typed submission-receipt
-   ledger. Changed reimports retain the opportunity ID,
+   ledger. Migration 5 adds watched boards and posting snapshots. Changed reimports retain the opportunity ID,
    update current fields and append a revision/event. Unchanged URL aliases do not create
    revisions. `career jobs history` exposes prior snapshots. Future schema versions are rejected. Restore
-   accepts validated v1-v4 backups, migrates a staging copy, revalidates it and publishes
+   accepts validated v1-v5 backups, migrates a staging copy, revalidates it and publishes
    atomically. Further migrations must be additive and tested against fixtures; automatic
    downgrade is absent.
 4. **Inspectable matching.** Seven weighted dimensions total 100 by default. Exact
@@ -62,6 +62,19 @@ Status: implemented, 2026-11-01. Independent community project.
    moves a pre-application job to applied and reports label it `receipt`; a blanket
    status without evidence stays `self-reported`. Receipts are not independently
    verified, never trigger a fetch or submission, and do not claim an employer outcome.
+10. **Resumable application targets.** A campaign uses a private search checkpoint
+    for selections, source snapshots, linked searches and the active step. The CLI
+    reconciles attempted jobs and receipts from SQLite after each restart. The batch
+    lock serializes queue changes and the reservation check. It is released before
+    interactive submission review. The SQLite reservation survives a crash and blocks
+    a second attempt. Campaign totals credit unique new board receipts. The database
+    backup alone cannot reconstruct the active queue or private portal files.
+11. **One reviewed portal submission.** A separate candidate decision authorizes
+    the exact package, export manifest, captured form, permitted destinations,
+    field values and confirmation rule. The optional Chromium adapter rechecks the
+    populated form around a distinct interactive confirmation. The browser can
+    transmit fields during filling. An ambiguous outcome requires reconciliation
+    and stays outside the confirmed count. [Operating instructions](operating-rules.md)
 
 ## Repository map
 
@@ -75,6 +88,12 @@ src/careerkit/
   jobs.py            normalization, connector protocol, Greenhouse, filters/dedup
   matching.py        reproducible score and evidence explanations
   applications.py    drafts, review, approval and export
+  batches.py         provider snapshots, deduplication and shortlist recovery
+  campaign.py        application stages, replacement queue and receipt totals
+  portal.py          plan validation, attempt reservations and outcome events
+  portal_mapping.py  editable suggestions for approved contacts and resume PDF
+  portal_browser.py  guarded capture, form checks and interactive execution
+  portal_cli.py      single-job portal commands and confirmation prompts
   receipts.py        receipt validation, canonicalization and SHA-256 evidence hashing
   documents.py       renderer protocol, ATS rendering and validation
   templates/         packaged document layout settings

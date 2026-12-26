@@ -6,7 +6,10 @@ A local-first, evidence-grounded job-search assistant for people who use Codex.
 Import a resume, approve your facts, evaluate a posting, review a tailored application,
 export readable PDFs, and track the opportunity—all from your existing Codex session
 or a Python CLI. No separate OpenAI API key, Anthropic account, hosted backend, or
-LaTeX installation. CareerKit never submits applications or sends messages.
+LaTeX installation. CareerKit never sends messages. Optional portal automation
+submits only after separate per-application authorization, exact package/form
+review and a distinct populated-form confirmation; it never marks an application
+applied without employer-confirmation evidence.
 
 ## Live-job benchmark
 
@@ -69,8 +72,8 @@ uv run career applications show JOB_ID
 # Review the full documents, gaps, grammar and presentation before approving:
 uv run career applications approve JOB_ID
 uv run career applications export JOB_ID --max-pages 3
-uv run career applications status JOB_ID applied --note "Submitted manually"
-uv run career applications list --status applied
+# Do not mark applied without employer confirmation; see receipt examples below.
+uv run career applications list --status ready
 uv run career applications history JOB_ID
 uv run career report
 uv run career interview JOB_ID
@@ -95,6 +98,7 @@ $career-setup Import my resume and help me verify the extracted information.
 $career-discover Find software engineering roles on this employer's Greenhouse board.
 $career-rank Explain why this opportunity fits and where evidence is missing.
 $career-apply Prepare and independently review an application for JOB_ID.
+$career-apply Apply to 100 fresh software engineering jobs worldwide.
 $career-track Record my interview stage and follow-up date.
 $career-interview Practice a behavioral interview using my actual experience.
 ```
@@ -102,6 +106,39 @@ $career-interview Practice a behavioral interview using my actual experience.
 Natural-language requests can also select the workflows. These are native skill
 mentions, not invented slash commands. See [Codex setup and verification](docs/codex.md).
 Skill discovery and invocation follow [official Codex skills documentation](https://learn.chatgpt.com/docs/build-skills).
+
+## Work toward an application target
+
+With approved profile facts, start a fresh campaign in Codex using `$career-apply`
+or use the CLI. The first command searches worldwide, prepares the first eligible
+application and runs its deterministic review. Save the printed run ID.
+
+```bash
+uv run career batch apply --count 100 --query "software engineer" --query "AI engineer"
+uv run career batch status RUN_ID
+uv run career applications show JOB_ID
+```
+
+Review the exact documents and findings with an independent reviewer. After
+you approve the displayed version, `uv run career applications approve JOB_ID --version N`
+records that decision. Run `uv run career batch next RUN_ID` to export the approved
+package and continue to the employer form. The same command can turn an existing
+`batch search` shortlist into a campaign.
+
+The [campaign walkthrough](docs/operating-rules.md) covers browser setup,
+form capture, suggested answers, the per-job submission decision and recording
+your employer confirmation. Each live attempt requires your authorization for
+the reviewed package and form, then a separate confirmation after filling.
+If a portal blocks progress, use `uv run career batch next RUN_ID --park JOB_ID`.
+For more candidates, pool a fresh search with
+`uv run career batch next RUN_ID --add-run SECOND_SEARCH_ID`.
+
+The target counts unique jobs backed by candidate-supplied employer receipts
+from a portal or applicant tracking system (ATS). A shortlist, draft, click,
+browser acknowledgement or self-reported status adds zero to that count.
+Available matches and employer form support can limit progress.
+See [how other application tools handle submission and recovery](docs/submission-research.md)
+for the design tradeoffs.
 
 ## Import, correct and approve
 
@@ -187,6 +224,9 @@ remain limited; always visually inspect the PDF.
 Statuses: discovered, shortlisted, drafting, ready, applied, interviewing, offer,
 rejected, withdrawn, archived. Explicit transitions are unrestricted so users can
 correct records; every change is logged. Marking applied records the first applied date.
+Portal automation never selects that transition: record candidate-supplied employer
+confirmation evidence first, and treat `acknowledgement_observed` as an attempt outcome
+rather than proof of delivery.
 
 ```bash
 uv run career applications status JOB_ID interviewing --interview-stage technical \
@@ -216,8 +256,10 @@ uv run career applications list --evidence receipt
 Receipts accept a confirmation URL, confirmation email text, application ID, screenshot or portal transcript.
 For a transcript, copy an exact acknowledgement from the employer’s saved UTF-8 response.
 CareerKit stores the excerpt and a digest of the entire original file.
-CareerKit validates URL shape and hashes file contents locally; it never fetches the URL,
-reads employer mail, submits anything, or treats a receipt as independent verification.
+The receipt command validates URL shape and hashes file contents locally; it never
+fetches the URL, reads employer mail, submits anything, or treats a receipt as
+independent verification. Automated submission is a separate approval-bound workflow,
+and its acknowledgement outcome does not create a receipt automatically.
 The same evidence cannot be recorded twice for one job. Recording the first receipt moves
 a discovered/shortlisted/drafting/ready job to applied, and reports distinguish
 receipt-backed from self-reported applications. Screenshot bytes stay outside the
@@ -225,7 +267,7 @@ database; only the label and SHA-256 digest are stored. Keep original receipts p
 
 ### Discovery sources
 
-CareerKit reads three public sources: Greenhouse boards, Lever boards, and the
+CareerKit reads Greenhouse, Lever and Ashby boards and the
 freehire catalogue (`jobs search --provider freehire --query "python" --countries IN
 --seniority junior,middle`). The freehire provider honours the service's agent
 contract — canonical filter values from `/jobs/facets`, a hard failure on ignored
@@ -250,7 +292,7 @@ uv run career batch uncertain RUN_ID --offset 5 --limit 5
 
 Each public source and processed role has a private checkpoint. Resume uses the named run. To extend discovery with new terms or boards, start another search. Prior applications in the store are excluded. Use `--history-root /private/previous-applications` to include earlier application runs stored elsewhere. Inspect one selected match with `career jobs rank JOB_ID` and use `$career-apply` for that job. Compact output leaves the complete assessment on disk.
 
-### Browser and email verification
+### Browser, portal and email verification
 
 ```bash
 uv sync --locked --extra browser
@@ -259,7 +301,9 @@ uv run --extra browser career browser inspect JOB_ID
 uv run career browser otp-status JOB_ID
 ```
 
-Chromium inspects form fields without giving a posting access to candidate files. Interactive forms open in the candidate's browser through the handoff command. CareerKit records one verification request and one use for a job across process restarts. An expired code or uncertain outcome parks the application. Codes stay with the candidate and employer. See [browser commands and limitations](docs/browser.md).
+Chromium inspects form fields without giving a posting access to candidate files. Interactive forms open in the candidate's browser through the handoff command. CareerKit records one verification request and one use for a job across process restarts. An expired code or uncertain outcome parks the application. Codes stay with the candidate and employer.
+
+For one separately authorized automated attempt, `career browser submission` provides capture, plan, submit, status and cancel commands. It requires the exact approved export and form/plan/review hashes, followed by a distinct confirmation after the populated redacted review. It uses a dedicated browser profile with an incognito form context and never marks applied automatically. See the [browser and portal runbook](docs/browser.md) for commands, mapping rules and limitations.
 
 For older live batches with per-role evidence, run `uv run career applications progress /private/batch-directory`. It checks confirmation transcript hashes and delivery records, reports disagreements with cached counts and prints no candidate contact details.
 
@@ -294,10 +338,12 @@ Automated tests mock external services and use fictional data. See
 limitations. CI tests Python 3.11–3.13 on Linux and 3.12 on macOS/Windows.
 
 v0.1 is a working MVP, not a claim of universal production hardening. Current limits:
-conservative resume extraction, lexical scoring, extractive writing, three public discovery sources,
-no OCR, no automatic company research, and no submissions. Interview preparation is a
-source-labeled scaffold plus a Codex conversation. Semantic equivalence, legal eligibility,
-visual PDF review and interactive host behavior need human judgment.
+conservative resume extraction, lexical scoring, extractive writing, limited public discovery sources,
+no OCR and no automatic company research. Portal automation has fictional unit and
+intercepted Chromium coverage, not real employer-delivery acceptance; every live attempt
+needs separate candidate authorization. Interview preparation is a source-labeled scaffold
+plus a Codex conversation. Semantic equivalence, legal eligibility, visual PDF review and
+interactive host behavior need human judgment.
 
 [Architecture](docs/architecture.md) · [Reference analysis](docs/reference-analysis.md) ·
 [Roadmap](docs/roadmap.md) · [Progress/resumption log](docs/PROGRESS.md) ·

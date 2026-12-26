@@ -332,7 +332,7 @@ def _letter_bullets(facts, evaluation: dict, available_facts=None, shown: dict |
             # Skills live in the opening reflection; restating them as letter
             # evidence was rater-penalized (v4).
             continue
-        if fact.id in parent_ids and fact.id not in strong and fact.id not in partial:
+        if fact.id in parent_ids:
             continue
         candidates.append((index, fact))
 

@@ -156,6 +156,38 @@ def test_cover_letter_excludes_bare_context_and_limits_repetition():
     assert "Designed SQL databases." not in letter
 
 
+def test_cover_letter_excludes_supported_parent_heading_as_standalone_claim():
+    profile = Profile(
+        name="Fictional Candidate",
+        facts=[
+            Fact(
+                id="gateway",
+                category="project",
+                text="Fictional Gateway | Python, Docker",
+                approved=True,
+            ),
+            Fact(
+                id="gateway-api",
+                category="achievement",
+                text="Built fictional APIs.",
+                approved=True,
+                parent_id="gateway",
+            ),
+        ],
+    )
+    package = draft(
+        profile,
+        Job(title="Engineer", description="Example", required=["Docker"]),
+        ["gateway-api"],
+    )
+    bullet_lines = [
+        line.strip()
+        for line in package["cover_letter"].splitlines()
+        if line.strip().startswith("- ")
+    ]
+    assert bullet_lines == ["- Fictional Gateway | Python, Docker — Built fictional APIs."]
+
+
 def test_cover_letter_uses_role_relevant_evidence_for_each_role():
     profile = tailoring_profile()
     python = draft(profile, Job(title="Python", description="Example", required=["Python"]))

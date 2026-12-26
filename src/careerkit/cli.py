@@ -1,4 +1,4 @@
-"""Deterministic CLI. No AI account, credential access, or application submission."""
+"""Local-first CLI with explicit approval and guarded portal submission."""
 
 import json
 import shutil
@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from careerkit import __version__, discovery
+from careerkit import __version__, batches, campaign, discovery
 from careerkit.applications import (
     approve_review,
     draft,
@@ -33,6 +33,7 @@ from careerkit.jobs import (
 )
 from careerkit.matching import evaluate
 from careerkit.models import Job, Profile, Status
+from careerkit.portal_cli import portal_cli
 from careerkit.profile import (
     add_mapping,
     add_paraphrase,
@@ -77,6 +78,7 @@ receipts = typer.Typer(
 app.add_typer(profiles, name="profile")
 app.add_typer(batch_cli, name="batch")
 app.add_typer(browser_cli, name="browser")
+browser_cli.add_typer(portal_cli, name="submission")
 app.add_typer(jobs, name="jobs")
 app.add_typer(applications, name="applications")
 applications.add_typer(receipts, name="receipt")
@@ -114,6 +116,84 @@ def json_file(path: Path):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 10 * 1024 * 1024:
         raise ValueError("Choose a regular JSON file under 10 MiB")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@batch_cli.command("status")
+@guarded
+def campaign_status(run_id: str):
+    """Reconcile a campaign against local portal attempts and candidate receipts."""
+    output(campaign.status(Store(), run_id))
+
+
+@batch_cli.command("next")
+@guarded
+def campaign_next(
+    run_id: str,
+    park: list[str] = typer.Option(None, help="Skip a blocked job and select a replacement"),
+    add_run: str | None = typer.Option(None, help="Include another fresh search's selections"),
+):
+    """Advance a named search to its next review, export, portal or evidence step."""
+    store = Store()
+    with batches.batch_lock(store):
+        output(campaign.advance(store, batches.load_run(store, run_id), park or [], add_run))
+
+
+@batch_cli.command("portal")
+@guarded
+def campaign_portal(
+    run_id: str,
+    job_id: str,
+    confirmation_selector: str | None = None,
+    confirmation_text: str | None = None,
+    observe_seconds: int | None = typer.Option(
+        None, min=5, max=120, help="View an unknown result in headed mode and keep it unconfirmed"
+    ),
+    descriptor: Path | None = None,
+    mapping: Path | None = None,
+    headed: bool = False,
+):
+    """Inspect the saved form or complete a captured mapping, then show the exact plan."""
+    store = Store()
+    with batches.batch_lock(store):
+        output(
+            campaign.prepare_portal(
+                store,
+                run_id,
+                job_id,
+                descriptor=descriptor,
+                mapping=mapping,
+                confirmation_selector=confirmation_selector,
+                confirmation_text=confirmation_text,
+                observe_seconds=observe_seconds,
+                headed=headed,
+            )
+        )
+
+
+@batch_cli.command("submit")
+@guarded
+def campaign_submit(
+    run_id: str,
+    job_id: str,
+    plan_sha256: str = typer.Option(..., "--plan-sha256"),
+    review_sha256: str = typer.Option(..., "--review-sha256"),
+    note: str = typer.Option(..., "--note"),
+    yes: bool = typer.Option(False, "--yes"),
+    headed: bool = False,
+):
+    """Reserve one authorized plan and ask for final confirmation after filling."""
+    output(
+        campaign.submit(
+            Store(),
+            run_id,
+            job_id,
+            plan_sha256=plan_sha256,
+            review_sha256=review_sha256,
+            note=note,
+            yes=yes,
+            headed=headed,
+        )
+    )
 
 
 @app.command()

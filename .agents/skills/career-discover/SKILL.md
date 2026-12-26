@@ -1,9 +1,11 @@
 ---
 name: career-discover
-description: Find fresh openings on public job boards, resume a named search, or import a specific URL or pasted description.
+description: Search public job boards for a shortlist, resume a named search, or import a URL or pasted description. Route requests to apply or submit to career-apply.
 ---
 
 # Discover opportunities
+
+If the candidate wants applications submitted, follow [career-apply](../career-apply/SKILL.md) now. Use `career batch apply --count N` for a fresh target or `career batch next RUN_ID` for an existing shortlist they want to act on. Continue through review and the separately authorized portal workflow.
 
 Run commands with `uv run career` from the checkout. For a new search start globally with `career batch search` (uses saved target roles), or `career batch search --query "ROLE" --count N` using role terms derived from the candidate’s profile. For a known employer board use `--provider greenhouse --board TOKEN` or `--provider lever --board TOKEN`. Apply a country restriction only when the candidate explicitly requests it. Search across local, overseas on-site, hybrid and remote roles; worldwide discovery includes all of these. Keep the returned run ID.
 

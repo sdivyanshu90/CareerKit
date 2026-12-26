@@ -7,7 +7,8 @@ import sqlite3
 import stat
 import uuid
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -30,6 +31,7 @@ from careerkit.jobs import (
 )
 from careerkit.matching import evaluate
 from careerkit.models import Job, Status, now
+from careerkit.portal import WORKFLOW as PORTAL_WORKFLOW
 from careerkit.security import FetchError, clean_text, safe_fetch
 from careerkit.storage import (
     Store,
@@ -122,13 +124,16 @@ def _tracker_history(db, issues: list[str] | None) -> tuple[set[str], set[str], 
         receipt_jobs = {
             row[0] for row in db.execute("SELECT DISTINCT job_id FROM submission_receipts")
         }
-    otp_jobs = set()
+    attempted = set()
     if any(row[1] == "details" for row in db.execute("PRAGMA table_info(events)")):
-        otp_jobs = {
+        attempted = {
             row[0]
             for row in db.execute(
-                "SELECT DISTINCT job_id FROM events WHERE CASE WHEN json_valid(details) "
-                "THEN json_extract(details, '$.workflow') END = 'browser-otp-v1'"
+                "SELECT DISTINCT job_id FROM events WHERE CASE WHEN json_valid(details) THEN "
+                "json_extract(details, '$.workflow') = 'browser-otp-v1' OR "
+                "(json_extract(details, '$.workflow') = ? AND "
+                "json_extract(details, '$.state') != 'plan_created') END",
+                (PORTAL_WORKFLOW,),
             )
         }
     keys = set()
@@ -148,7 +153,7 @@ def _tracker_history(db, issues: list[str] | None) -> tuple[set[str], set[str], 
         if (
             status in (Status.discovered, Status.shortlisted)
             and job_id not in handled
-            and job_id not in otp_jobs
+            and job_id not in attempted
         ):
             continue
         keys.update((f"id:{job_id}", f"fingerprint:{fingerprint}"))
@@ -161,7 +166,7 @@ def _tracker_history(db, issues: list[str] | None) -> tuple[set[str], set[str], 
             damaged += 1
     if damaged:
         _history_issue(issues, f"careerkit.sqlite3 ({damaged} unreadable posting records)")
-    return keys, handled, otp_jobs
+    return keys, handled, attempted
 
 
 def historical_keys(root: Path, issues: list[str] | None = None) -> set[str]:
@@ -631,7 +636,9 @@ def _search_profile_digest(profile):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
+def process(
+    state: dict, folder: Path, store: Store, park: list[str], *, slots: int | None = None
+) -> None:
     profile = store.profile()
     if state["profile_sha256"] not in {
         _search_profile_digest(profile),
@@ -642,7 +649,13 @@ def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
         )
     issues = []
     with store.connect() as db:
-        occupied, handled_jobs, otp_jobs = _tracker_history(db, issues)
+        occupied, handled_jobs, attempted = _tracker_history(db, issues)
+        closed = {
+            row[0]
+            for row in db.execute(
+                "SELECT job_id FROM applications WHERE status IN ('archived','withdrawn')"
+            )
+        }
     parkable = {row["job_id"] for row in state["review"] + state["parked"]}
     for job_id in park:
         if job_id not in parkable:
@@ -651,8 +664,8 @@ def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
         if item["job_id"] in handled_jobs:
             state.setdefault("handled", []).append(item)
             state["review"].remove(item)
-        elif item["job_id"] in otp_jobs:
-            state["parked"].append({**item, "reason": "Verification session already started"})
+        elif item["job_id"] in attempted or item["job_id"] in closed:
+            state["parked"].append({**item, "reason": "Attempt already started or role closed"})
             state["review"].remove(item)
         else:
             # A selected posting can be refreshed or damaged independently of
@@ -722,9 +735,13 @@ def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
     state["review_only"] = fallback
     pool = search_sources(state, folder, profile, occupied)
     inspected = {key for row in state["skipped"] for key in identities(row, role_alias=False)}
-    in_run = set().union(*(identities(r) for r in state["review"] + state["parked"]))
+    in_run = set().union(
+        *(identities(r) for r in state["review"] + state["parked"] + state.get("handled", []))
+    )
+    if slots is None:
+        slots = state["config"]["count"] - len(state.get("handled", []))
     for candidate in pool:
-        if len(state["review"]) + len(state.get("handled", [])) >= state["config"]["count"]:
+        if len(state["review"]) >= slots:
             break
         job = candidate.job
         try:
@@ -733,6 +750,13 @@ def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
             if keys & in_run or keys & inspected:
                 continue
             reason = "Previously considered role" if keys & occupied else None
+            if not reason and state.get("campaign"):
+                # A saved source can outlive a correction to the candidate's facts.
+                result = evaluate(profile, job)
+                reason = screening_reason(job, result, state["config"]["coverage"])
+                candidate.score = result["score"]
+                candidate.matches = [r["requirement"] for r in result["strong_matches"]]
+                candidate.gaps = [r["requirement"] for r in result["gaps"]]
             if not reason:
                 reason = check_listing(job)
             if not reason:
@@ -790,7 +814,7 @@ def process(state: dict, folder: Path, store: Store, park: list[str]) -> None:
     checkpoint(folder, state)
 
 
-batch_cli = typer.Typer(no_args_is_help=True, help="Find new roles and resume private shortlists.")
+batch_cli = typer.Typer(no_args_is_help=True, help="Search or run a reviewed application campaign.")
 
 
 class _RunSettings(BaseModel):
@@ -830,10 +854,33 @@ class _SavedDecision(BaseModel):
 
 
 class _Selection(_SavedDecision):
+    job_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
     company: str
     title: str
     source_url: str
     score: float = Field(ge=0, le=100)
+
+
+class _CampaignStep(BaseModel, extra="forbid"):
+    job_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
+    stage: Literal[
+        "package_review", "revision_required", "portal_ready", "mapping_required", "plan_review"
+    ]
+    version: int = Field(ge=1)
+    company: str
+    title: str
+    package_sha256: str
+    application_url: str
+    export_dir: str | None = None
+    validation: dict | None = None
+    descriptor: str | None = None
+    mapping: str | None = None
+    missing: list[str] = []
+    plan_path: str | None = None
+    review_path: str | None = None
+    plan_sha256: str | None = None
+    review_sha256: str | None = None
+    form_sha256: str | None = None
 
 
 class _RunCheckpoint(BaseModel):
@@ -848,12 +895,22 @@ class _RunCheckpoint(BaseModel):
     skipped: list[_SavedDecision]
     review_only: list = []
     recovery_notes: list[str] = []
+    linked_runs: list[str] = []
+    campaign: bool = False
+    current: _CampaignStep | None = None
 
 
 def _read_run(path: Path, run_id: str) -> dict:
     try:
         state = _read_json(path)
         saved = _RunCheckpoint.model_validate(state, strict=True)
+        if "created" in state and (
+            not isinstance(state["created"], str)
+            or datetime.fromisoformat(state["created"]).tzinfo is None
+        ):
+            raise ValueError("Invalid creation timestamp")
+        if "current" in state and not isinstance(state["current"], dict):
+            raise ValueError("Invalid campaign stage")
         if saved.id != run_id or saved.sources.keys() - {
             str(i) for i in range(len(saved.config.terms) * saved.config.pages)
         }:
@@ -867,22 +924,36 @@ def _read_run(path: Path, run_id: str) -> dict:
     return state
 
 
-def run_batch(config: dict | None, run_id: str, park: list[str]) -> None:
-    store = Store()
-    runs = private_dir(store.root / "batches")
+def run_folder(store: Store, run_id: str) -> Path:
     if not re.fullmatch("[0-9a-f]{32}", run_id):
         raise ValueError("Use the run ID printed by a previous search")
-    folder = runs / run_id
+    return store.root / "batches" / run_id
+
+
+def load_run(store: Store, run_id: str) -> dict:
+    path = run_folder(store, run_id) / "run.json"
+    if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+        raise ValueError("Unknown or invalid run ID")
+    return _read_run(path, run_id)
+
+
+@contextmanager
+def batch_lock(store: Store):
+    runs = private_dir(store.root / "batches")
     lock = runs / "batch-lock.sqlite3"
     check_database_path(lock)
     # A crash releases this mutex. Atomic per-role checkpoints survive.
     with closing(sqlite3.connect(lock, timeout=1)) as db:
         db.execute("BEGIN IMMEDIATE")
+        yield
+
+
+def run_batch(config: dict | None, run_id: str, park: list[str], *, apply: bool = False) -> None:
+    store = Store()
+    folder = run_folder(store, run_id)
+    with batch_lock(store):
         if config is None:
-            path = folder / "run.json"
-            if path.is_symlink() or folder.is_symlink() or not path.is_file():
-                raise ValueError("Unknown or invalid run ID")
-            state = _read_run(path, run_id)
+            state = load_run(store, run_id)
         else:
             state = {
                 "version": 1,
@@ -897,8 +968,15 @@ def run_batch(config: dict | None, run_id: str, park: list[str]) -> None:
                 "handled": [],
                 "history_issues": [],
                 "recovery_notes": [],
+                "campaign": apply,
             }
             checkpoint(folder, state)
+        if state.get("campaign"):
+            from careerkit.campaign import advance
+
+            typer.echo(f"Run {run_id}", err=True)
+            typer.echo(json.dumps(advance(store, state, park), ensure_ascii=False, indent=2))
+            return
         print(f"Run {run_id}", flush=True)
         process(state, folder, store, park)
     searched = [s for s in state["sources"].values() if s["state"] == "searched"]
@@ -947,16 +1025,20 @@ def run_batch(config: dict | None, run_id: str, park: list[str]) -> None:
     print("Select a job ID for $career-apply.")
 
 
-def execute(config: dict | None, run_id: str, park: list[str]) -> None:
+def execute(config: dict | None, run_id: str, park: list[str], *, apply: bool = False) -> None:
     try:
-        run_batch(config, run_id, park)
+        run_batch(config, run_id, park, apply=apply)
     except (ValueError, OSError, sqlite3.Error) as exc:
         typer.echo(f"Batch error: {exc}", err=True)
         raise typer.Exit(2) from exc
 
 
+@batch_cli.command(
+    "apply", help="Start a fresh application target and prepare the first package for review."
+)
 @batch_cli.command("search")
 def search(
+    ctx: typer.Context,
     provider: str = typer.Option("freehire", help="freehire, greenhouse, lever, lever-eu or ashby"),
     query: list[str] = typer.Option(None, help="Search terms; repeat for additional queries"),
     india_eligible: bool = typer.Option(
@@ -976,7 +1058,9 @@ def search(
     role: str = typer.Option("", help="Employer board title filter"),
     location: str = typer.Option("", help="Employer board location text, e.g. Bengaluru"),
     seniority: list[str] = typer.Option(None, help="Freehire experience level, e.g. junior"),
-    count: int = typer.Option(10, min=1, help="Maximum roles for candidate review"),
+    count: int = typer.Option(
+        10, min=1, help="Search shortlist size or application receipt target"
+    ),
     limit: int = typer.Option(50, min=1, max=200, help="Freehire results per query"),
     enrich: int = typer.Option(
         2, min=0, max=10, help="Employer requirement reads per catalogue page"
@@ -1026,7 +1110,7 @@ def search(
         "coverage": coverage,
         "history_root": str(history_root.expanduser().absolute()) if history_root else None,
     }
-    execute(config, uuid.uuid4().hex, [])
+    execute(config, uuid.uuid4().hex, [], apply=ctx.info_name == "apply")
 
 
 @batch_cli.command("resume")

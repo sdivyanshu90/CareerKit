@@ -1,4 +1,4 @@
-# Inspect a form in Chromium
+# Browser handoff and approval-bound portal automation
 
 Install the optional browser dependencies once in the checkout.
 
@@ -9,6 +9,146 @@ uv run --extra browser career browser inspect JOB_ID
 ```
 
 On a Linux host missing Chromium system libraries, use `uv run --extra browser playwright install --with-deps chromium`. Playwright documents the supported platforms and installation options. [Playwright browser installation](https://playwright.dev/python/docs/browsers)
+
+## Approval-bound portal automation
+
+For an application target, follow the [campaign walkthrough](operating-rules.md)
+to prepare one role at a time. The standalone commands here handle one specific
+application. Both require separate authorization for the exact package and
+form plan, followed by interactive confirmation from the candidate. Tests use
+fictional fixtures and intercepted HTTPS pages. Live employer acceptance varies.
+
+1. **Capture without filling or clicking.** Choose a fresh dedicated profile name
+   under CareerKit's private `browser-profiles` directory, never a personal browser
+   profile. Capture the exact employer HTTPS form and write the descriptor to
+   private storage:
+
+   ```bash
+   uv run --extra browser career browser submission capture \
+     https://employer.example/apply/role \
+     --profile-dir PORTAL_PROFILE \
+     --output descriptor.json
+   ```
+
+   Additional exact navigation URLs use repeated `--allow-url`; additional origins
+   use repeated `--allow-origin`. Redirects and subresources outside the reviewed
+   allowlists are aborted. The descriptor contains labels, types, options and
+   selectors, not existing input values.
+
+2. **Map only approved values.** Create a private mapping JSON with the exact
+   captured field keys. Every captured field must be mapped; unknown or missing
+   fields stop planning. This fictional shape illustrates the sources:
+
+   ```json
+   {
+     "allowed_urls": ["https://employer.example/apply/role"],
+     "allowed_origins": ["https://employer.example"],
+     "steps": [{
+       "fields": {
+         "CAPTURED_EMAIL_KEY": {"kind": "fact", "fact_id": "APPROVED_FACT_ID", "transform": "email"},
+         "CAPTURED_RESUME_KEY": {"kind": "file", "path": "/private/export/resume.pdf", "sha256": "SHA_FROM_EXPORT_MANIFEST"},
+         "CAPTURED_OPTIONAL_LETTER_KEY": {"kind": "blank"},
+         "CAPTURED_PASSWORD_KEY": {"kind": "secret", "prompt": "Employer password"}
+       },
+       "action_selector": "CAPTURED_ACTION_SELECTOR",
+       "wait": {"confirmation": {"selector": "CONFIRMATION_SELECTOR", "text_contains": "Exact employer acknowledgement"}}
+     }]
+   }
+   ```
+
+   File sources must be the verified export's resume or cover-letter PDF and match
+   its manifest SHA-256. A candidate-supplied answer requires `kind: "candidate"`,
+   its exact value, a review note and `approved: true` after the candidate approves
+   that answer. Secrets use `kind: "secret"` and never appear in the plan. Radio
+   groups need one consistent value present in the captured options; single-select
+   values must match captured options. Multi-select and multi-form steps require
+   manual handling. Any additional origin requires an explicit candidate
+   `origin_note` in the mapping.
+
+   Use `{"kind":"blank"}` for an optional field that should remain empty or
+   unchecked. The browser verifies that the control is empty. A preselected
+   nonempty value, checked box or existing upload blocks the attempt. Required
+   fields need an approved value. Never infer consent from a default selection.
+
+3. **Bind and review the exact plan.** Run:
+
+   ```bash
+   uv run career browser submission plan JOB_ID \
+     --version PACKAGE_VERSION \
+     --export-dir /private/applications/JOB_ID/vN/export-ID \
+     --mapping /private/mapping.json \
+     --descriptor /private/portal-descriptors/descriptor.json \
+     --output plan.json
+   ```
+
+   Repeat `--descriptor` for a reviewed multi-step flow. The command verifies the
+   latest approved package and export manifest, then writes the plan and redacted
+   review under private `portal-plans`. Inspect the complete review: field labels
+   and values, hidden-secret markers, upload filenames/hashes, package SHA-256,
+   allowed destinations/origins, action selectors and attestations. Record the
+   displayed plan and review SHA-256 values. Any package, profile, posting, export,
+   descriptor or value change requires a new review.
+
+4. **Reserve one attempt and confirm each populated step.** After the candidate
+   authorizes the reviewed plan, run this in an interactive terminal.
+
+   ```bash
+   uv run --extra browser career browser submission submit JOB_ID \
+     --plan /private/portal-plans/plan.json \
+     --plan-sha256 DISPLAYED_PLAN_SHA \
+     --review-sha256 DISPLAYED_REVIEW_SHA \
+     --profile-dir PORTAL_PROFILE \
+     --note "Candidate approval for this one attempt" \
+     --yes
+   ```
+
+   Reservation permanently uses this job's local attempt, even after a crash,
+   decline, cancellation, rejection or ambiguous result. A previous OTP
+   reservation also blocks a new portal attempt for that job. Preparing a
+   plan alone leaves the attempt available.
+
+   A site may receive data as soon as the browser fills fields or attaches a
+   file. The adapter checks the populated fields and displays a review with
+   runtime secrets hidden. The candidate must confirm every action, including
+   intermediate Continue buttons. The final step asks **“Submit this exact
+   populated form now?”** Declining stops the pending click. Earlier requests
+   may already have reached the employer. CareerKit rechecks the reservation,
+   form and values after confirmation and before clicking.
+
+   Passwords and verification codes use hidden input in memory. Only one
+   verification code is supported per plan. CAPTCHA, ambiguous challenges,
+   changed forms and unapproved redirects stop the attempt.
+
+   The dedicated browser process uses public-address validation, Chromium
+   host-resolver pinning for every allowed origin at launch, no inherited proxy,
+   exact navigation allowlists and origin checks for subresources. Form filling
+   occurs in a separate incognito context; both contexts are closed afterward.
+   This is not forensic erasure or a guarantee against OS/browser crash artifacts.
+
+5. **Inspect the outcome and record evidence separately.** Check the status.
+
+   ```bash
+   uv run career browser submission status JOB_ID
+   ```
+
+   To close an abandoned reservation, use its original plan and attempt ID.
+   Cancellation cannot undo a request or unlock another attempt.
+
+   ```bash
+   uv run career browser submission cancel JOB_ID \
+     --plan /private/portal-plans/plan.json \
+     --plan-sha256 DISPLAYED_PLAN_SHA \
+     --attempt-id ATTEMPT_ID
+   ```
+
+   `acknowledgement_observed` includes a bounded private excerpt and its SHA-256.
+   The job stays unconfirmed until the candidate supplies actual employer
+   confirmation. Use [receipt recording](operating-rules.md#record-results)
+   with that evidence. A click, HTTP 200, upload, disappeared form or browser
+   excerpt alone earns no campaign credit. Keep the authorization note free
+   of secrets. It is stored with the attempt.
+
+## Inspect a form in Chromium
 
 Use the job ID returned by `career jobs import` or `career jobs search`. If the posting links to a separate employer form, supply its exact public HTTPS URL with `--url`. CareerKit reads the page through its DNS-pinned, robots-aware fetcher. Sandboxed Chromium renders a local copy of the form structure in a fresh offline context. The snapshot strips field values, active content and network destinations. The browser reads label associations, field types, required states and potential verification fields. It also returns up to three same-site application links for you to inspect explicitly. A verification marker identifies CAPTCHA-related markup and can occur on a readable, usable form. Output defaults to twelve fields. Set `--limit` from 1 through 40 to adjust the size.
 
@@ -21,6 +161,10 @@ uv run career browser handoff JOB_ID --open
 With `--open`, the tab belongs to your default browser and survives a CareerKit restart. Without the flag the command prints the validated URL. If a desktop browser is unavailable, open that link on your device. Review the requested fields and complete the form there. Keep the tab open until you see a confirmation, rejection or expiry. Receipt capture stays separate. Save the employer's confirmation with `career applications receipt add` after submission.
 
 ## One verification attempt per application
+
+This original-tab OTP handoff is separate from `browser submission`. Do not mix
+their sessions or attempt identifiers for one job; choose the manually controlled
+flow or one separately approved automated plan.
 
 Use the same CareerKit private storage and keep the original employer tab open throughout verification. Reserve the attempt **before** clicking the employer's send-code button. If that page already sent the code automatically, reserve the attempt as soon as it appears and use that code.
 
@@ -41,7 +185,16 @@ The unit suite exercises consent, duplicate calls, retention across restart and 
 
 ```bash
 CAREERKIT_TEST_CHROMIUM=1 uv run --extra browser pytest -q tests/test_browser_workflow.py
+CAREERKIT_TEST_CHROMIUM=1 uv run --extra browser pytest -q tests/test_portal_chromium.py
 ```
+
+On 2026-12-24, all three portal Chromium checks passed using intercepted fictional
+HTTPS responses and temporary locally extracted runtime libraries. They covered a
+complete incognito form fill, descriptor/form-hash changes, secret and upload
+handling, radio/select controls, CAPTCHA/multi-select stops, exact URL predicates,
+and an acknowledgement excerpt. The test also inspected the fictional persistent
+profile and found neither the entered secret nor the test cookie. No employer site,
+real credential or real submission was used.
 
 A read-only check on 2026-11-28 fetched Cin7’s public Pune form, rendered its sanitized HTML with Playwright 1.65.2 and Chromium 159, and found 19 controls. With a field limit of two, the response reported the résumé upload and name fields as required, with 17 additional fields omitted. The detector flagged verification markup and found no OTP input on the initial form. The form received no candidate data. [Cin7 Junior Software Engineer form](https://jobs.lever.co/cin7/510ff0bd-2b01-4645-bf6f-89be209ad154/apply)
 

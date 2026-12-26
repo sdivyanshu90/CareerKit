@@ -2,13 +2,16 @@
 
 CareerKit is local-first, not an encrypted vault. Do not commit personal data.
 Please report security issues privately to the repository maintainers using the
-hosting platform's private vulnerability reporting when enabled. No external
-submission, messaging, credential-reading or account-connection feature exists.
+hosting platform's private vulnerability reporting when enabled. No messaging
+feature or general account connector exists. Optional portal automation can fill
+and submit only a separately approved employer-form plan; it never reads existing
+browser credential or cookie stores.
 
 ## Threat model
 
-Untrusted inputs include job pages, descriptions, resumes, JSON imports, document
-containers and saved external backups. Trusted components are the local OS, Python
+Untrusted inputs include job pages, live employer forms, redirects, form labels,
+confirmation text, descriptions, resumes, JSON imports, document containers and
+saved external backups. Trusted components are the local OS, Python
 dependencies, this installation, candidate approvals, and the user's active Codex
 session. A hostile process running as the same user is outside the protection boundary.
 
@@ -16,11 +19,26 @@ session. A hostile process running as the same user is outside the protection bo
   verification, DNS resolved once and pinned to a public address. Mixed public/private
   DNS, loopback, link-local, private, reserved and tunneling addresses are rejected.
   Every redirect is revalidated. LinkedIn hosts are blocked, including redirects.
-- Fetches use socket timeouts, bounded redirects, a 2 MB body cap, body deadline and
+- Fetches use socket timeouts, bounded redirects, a 12 MB body cap, body deadline and
   no compressed responses. No cookies, login automation, retry loops or CAPTCHA bypass.
   Generic HTML checks robots.txt and fails closed if unavailable. Greenhouse uses
   documented public GET APIs. A robots allowance is not a license or terms agreement:
   use only sources you are entitled to access. On denial/failure, paste permitted text.
+- Optional portal automation is separate from robots-aware public fetching. It
+  requires a dedicated profile under CareerKit private storage and fills forms in
+  a new incognito context. Exact HTTPS URL/origin allowlists, public-address
+  validation, Chromium host-resolver pinning at launch, disabled proxy inheritance,
+  redirect/subresource revalidation and bounded timeouts limit navigation. Every
+  additional origin needs an explicit candidate `origin_note`. Runtime secrets and
+  OTPs use hidden input in memory; plans, events and errors exclude them. Existing
+  browser credential/cookie stores are not read, and CAPTCHA/anti-bot controls are
+  never bypassed. Browser/OS crash artifacts remain outside the protection boundary.
+- Portal plans bind the exact approved package, verified export files, form
+  descriptor and redacted review. Unmapped or changed fields stop the attempt.
+  Populated values, upload filenames, destination and attestations require a
+  distinct final confirmation. One reserved attempt is used; `acknowledgement_observed`
+  is not `applied`. A clicked button, HTTP 200 or disappeared form is not delivery;
+  only candidate-supplied employer confirmation can support a receipt/applied status.
 - HTML scripts/styles are discarded; terminal and bidirectional controls stripped from
   fetched text. Suspicious instruction phrases produce warnings. Detection is heuristic,
   not a proof of safety. Skills explicitly treat all source content as data; embedded
@@ -62,3 +80,10 @@ PDF validation detects missing/altered extracted text, excess pages and off-page
 baselines; it cannot establish aesthetic quality or every clipping/overlap case.
 Inspect PDFs visually before use. Never mistake a fit score for eligibility or hiring
 advice; work authorization and legal requirements need human verification.
+
+Portal coverage uses fictional unit tests and intercepted fictional Chromium pages,
+not real employer delivery. Incognito form contexts are intended to keep entered
+secrets and site cookies out of the dedicated persistent profile; this is not
+forensic erasure or a guarantee against OS/browser crash artifacts. Use a fresh
+dedicated profile, never a personal one, protect it as sensitive data and delete it
+when no longer needed. Each live attempt needs separate candidate authorization.

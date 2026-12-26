@@ -85,6 +85,7 @@ def test_collection_keeps_unique_current_engineering_roles_and_errors(tmp_path, 
 def test_lever_named_lists_and_partial_feed(monkeypatch, caplog):
     valid = {
         "id": "fictional-01",
+        "applyUrl": "https://jobs.lever.co/fictional/fictional-01/apply",
         "text": "Backend Engineer",
         "descriptionPlain": "Build software.",
         "lists": [
@@ -100,6 +101,9 @@ def test_lever_named_lists_and_partial_feed(monkeypatch, caplog):
     )
     monkeypatch.setattr(jobs.BOARD_RATE_GATE, "wait", lambda: None)
     [job] = jobs.LeverProvider().search("fictional")
+    assert job.apply_url == valid["applyUrl"]
+    for wrong in ("https://example.invalid/apply", "https://jobs.lever.co/fictional/other/apply"):
+        assert jobs._lever_job({**valid, "applyUrl": wrong}, "fictional").apply_url is None
     assert job.required == ["SQL"] and job.preferred == ["Go"]
     assert job.company == "fictional" and job.arrangement == "hybrid"
     assert "We welcome applications." in job.description

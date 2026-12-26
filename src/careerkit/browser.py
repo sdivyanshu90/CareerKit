@@ -14,6 +14,7 @@ import typer
 from bs4 import BeautifulSoup, Comment, Declaration, Doctype, ProcessingInstruction
 
 from careerkit.models import now
+from careerkit.portal import WORKFLOW as PORTAL_WORKFLOW
 from careerkit.security import Response, clean_text, safe_fetch, validate_url
 from careerkit.storage import Store
 
@@ -296,6 +297,12 @@ def advance_otp(store: Store, job_id: str, state: str, session: str | None = Non
         if state == "request_reserved":
             if previous:
                 raise ValueError("This application already has an OTP attempt. Check otp-status.")
+            if db.execute(
+                "SELECT 1 FROM events WHERE job_id=? AND json_extract(details,'$.workflow')=? "
+                "AND json_extract(details,'$.state') != 'plan_created' LIMIT 1",
+                (job_id, PORTAL_WORKFLOW),
+            ).fetchone():
+                raise ValueError("This job already has a portal attempt. Check submission status.")
             if application["applied_at"] or application["status"] not in {
                 "discovered",
                 "shortlisted",

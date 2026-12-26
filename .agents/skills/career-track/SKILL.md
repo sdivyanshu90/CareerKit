@@ -1,14 +1,16 @@
 ---
 name: career-track
-description: Update CareerKit application statuses, interview stages, notes and follow-ups, or generate an offline application dashboard.
+description: Check campaign progress, record employer receipts, update CareerKit application statuses, interview stages, notes and follow-ups, or generate an offline dashboard.
 ---
 
 # Track the search
 
 Use `uv run career` from the CareerKit checkout (or `career` when installed). Check repository README and `career --help` for installation and command details. Keep private artifacts in the storage directory printed by `career init`, never in the source checkout.
 
-Use `career applications list` (optionally `--status <status>`) and `career applications history <id>` to identify the opportunity. Apply a user-reported update with `career applications status <id> <status>`, optionally `--note`, `--follow-up YYYY-MM-DD`, `--interview-stage`, or `--outcome`.
+Use `career batch status RUN_ID` for campaign counts. Report confirmed board applications separately from pending attempts and parked jobs. For a request to continue applying, follow [career-apply](../career-apply/SKILL.md). Check a specific job via `career applications list` and `career applications history JOB_ID`.
 
-Valid statuses: discovered, shortlisted, drafting, ready, applied, interviewing, offer, rejected, withdrawn, archived. Applied means the candidate actually submitted; generating documents does not establish submission. Preserve history rather than editing SQLite directly.
+Only record `applied` from candidate-supplied employer confirmation. Follow [receipt instructions](../../../docs/operating-rules.md) using `career applications receipt add JOB_ID` with the actual channel and evidence. Recording a first receipt updates an open application automatically. A portal acknowledgement, click or historic self-reported status alone earns no campaign credit.
+
+For other updates run `career applications status JOB_ID STATUS`, optionally with `--note`, `--follow-up YYYY-MM-DD`, `--interview-stage`, or `--outcome`. Preserve history through the CLI.
 
 Run `career report` for a local read-only HTML snapshot and show its path. For explicit exports use `career applications export-data <new-private-path.json>`; `career backup <new-private-path.sqlite3>` includes profiles, drafts, reviews and history. Export destinations contain private data. Consult CLI help before restore or deletion; deletion needs explicit user intent and does not remove external copies. Follow-up dates are tracking data, not permission to send messages or connect a service.

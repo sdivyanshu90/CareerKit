@@ -15,7 +15,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 USER_AGENT = "CareerKit/0.1 (+https://github.com; public job research)"
-MAX_BYTES = 2_000_000
+MAX_BYTES = 12_000_000
 TIMEOUT = 10
 MAX_REDIRECTS = 3
 BODY_DEADLINE = 30

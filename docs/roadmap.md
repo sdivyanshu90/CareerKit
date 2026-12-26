@@ -8,7 +8,7 @@ historical scope descriptions, not proof of passing product-quality acceptance.
 
 1. Improve skill matching on the live 26-posting corpus. Six postings still need requirements structured by hand. Collect candidate-reviewed relevance judgments and test false positives alongside misses.
 2. Improve role-specific cover letter prose through candidate-approved paraphrases and independent editorial review. Re-run the blinded comparison before making a comparative quality claim.
-3. Test more dynamic employer forms and international documents. Keep server-issued verification, identity questions and final submission under candidate control.
+3. Complete real employer-portal and international-document acceptance for the approval-bound portal adapter. Preserve exact package/form hashes, server-issued verification limits, identity-question review and a distinct populated-form confirmation; never turn it into an unattended batch loop.
 
 ## Shipped MVP
 
@@ -21,6 +21,8 @@ historical scope descriptions, not proof of passing product-quality acceptance.
 - SQLite tracking/events, offline searchable report, interview preparation scaffold.
 - Typed submission-receipt ledger with hash dedupe, receipt-backed vs self-reported labels,
   validated v1-v4 backup restore and hidden-content posting guard.
+- Approval-bound portal capture/plan/attempt ledger and DNS-pinned incognito Chromium
+  adapter with fictional unit/browser coverage; real employer delivery remains unvalidated.
 - Private exports, database backup/restore/deletion and local diagnostics.
 
 ## Immediate repair priority

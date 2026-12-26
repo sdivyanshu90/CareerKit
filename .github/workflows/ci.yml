@@ -49,6 +49,8 @@ jobs:
           }
           PROFILE
           fi
-      - run: uv run --extra browser pytest -q tests/test_browser_workflow.py tests/test_live_verification.py
+      - run: >-
+          uv run --extra browser pytest -q tests/test_browser_workflow.py tests/test_live_verification.py
+          tests/test_portal_chromium.py tests/test_campaign_chromium.py
         env:
           CAREERKIT_TEST_CHROMIUM: '1'
