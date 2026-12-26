@@ -50,9 +50,31 @@ _DESCRIPTOR_JS = r"""
   const counts = {};
   const fields = [];
   const candidates = Array.from(document.querySelectorAll('input,select,textarea'));
+  // A native drop zone may show only its associated label. Never discover an
+  // arbitrary hidden input or treat a custom widget as a file control.
+  const exposed = el => visible(el) || (el.type === 'file' && el.form &&
+    !el.closest('[aria-hidden="true"]') &&
+    Array.from(el.labels || []).some(label => label.control === el && visible(label) &&
+      label.closest('form') === el.form && compact(label.innerText)));
+  const buttons = Array.from(document.querySelectorAll('button,input[type="submit"],input[type="button"],[role="button"]'));
+  let formCount = document.forms.length;
+  let active = null;
+  if (formCount > 1) {
+    // Hidden newsletter/contact forms shouldn't disqualify an otherwise
+    // unambiguous application. Respect the native owner, including form=.
+    const controls = candidates.filter(el => el.type !== 'hidden' && exposed(el));
+    const actions = buttons.filter(visible);
+    const owner = controls[0]?.form;
+    if (owner && controls.every(el => el.form === owner) &&
+        actions.some(el => el.type === 'submit' && el.form === owner) &&
+        actions.every(el => el.form === owner || (!el.form && el.type === 'button' && !el.hasAttribute('form')))) {
+      active = owner;
+      formCount = 1;
+    }
+  }
   candidates.forEach((el, index) => {
     const type = (el.type || el.tagName).toLowerCase();
-    if (!visible(el) || el.disabled || ['hidden','submit','button','reset','image'].includes(type)) return;
+    if (!exposed(el) || el.disabled || ['hidden','submit','button','reset','image'].includes(type)) return;
     el.setAttribute('data-ck-portal-field', String(index));
     const label = labelFor(el) || `${type}-${index}`;
     const base = label.toLowerCase() || `${type}-${index}`;
@@ -86,9 +108,8 @@ _DESCRIPTOR_JS = r"""
     });
   });
   const actions = [];
-  const buttons = Array.from(document.querySelectorAll('button,input[type="submit"],input[type="button"],[role="button"]'));
   buttons.forEach((el, index) => {
-    if (!visible(el)) return;
+    if (!visible(el) || (active && el.form !== active)) return;
     el.setAttribute('data-ck-portal-action', String(index));
     const form = el.type === 'submit' ? el.form : null;
     actions.push({
@@ -102,7 +123,7 @@ _DESCRIPTOR_JS = r"""
   return {
     schema_version: 1,
     url: location.href,
-    form_count: document.forms.length || (fields.length ? 1 : 0),
+    form_count: formCount || (fields.length ? 1 : 0),
     fields,
     actions,
   };
@@ -411,17 +432,28 @@ def _verify_value(locator, field, expected: str | None) -> None:
         raise PortalBrowserError("value_mismatch", f"Value changed for {field.label}")
 
 
-def _check_form(page, step, *, populated: bool = False) -> None:
+def _check_form(page, step, *, populated: bool = False, confirmed: bool = False) -> None:
     _reject_captcha(page)
     descriptor = _descriptor(page)
     expected_hash = step.populated_sha256 if populated else step.form_sha256
     if descriptor.url != step.url or descriptor_digest(descriptor) != expected_hash:
-        raise PortalBrowserError("form_changed", "The portal form or destination changed")
+        stage = (
+            "after confirmation" if confirmed else "before review" if populated else "before fill"
+        )
+        # Report only structural information. Labels and URLs can contain applicant data.
+        raise PortalBrowserError(
+            "form_changed",
+            f"The portal form or destination changed {stage} "
+            f"(same URL: {descriptor.url == step.url}, forms: {descriptor.form_count}, "
+            f"fields: {len(descriptor.fields)}, actions: {len(descriptor.actions)})",
+        )
 
 
-def _check_populated(page, step, expected: dict[str, str | None]) -> None:
+def _check_populated(
+    page, step, expected: dict[str, str | None], *, confirmed: bool = False
+) -> None:
     # A subsequent fill or a long review prompt can change previously checked controls.
-    _check_form(page, step, populated=True)
+    _check_form(page, step, populated=True, confirmed=confirmed)
     for field in step.fields:
         locator = page.locator(field.selector)
         if locator.count() != 1:
@@ -540,7 +572,7 @@ def execute(
                             "Final submission was not explicitly confirmed; no submit action was taken",
                         )
                     verify_reservation(store, plan, attempt_id, plan_sha256, review_sha256)
-                    _check_populated(page, step, expected_values)
+                    _check_populated(page, step, expected_values, confirmed=True)
                     page.locator(step.populated_selector).click(timeout=timeout)
                     if step.wait.observe_seconds:
                         # There is no trusted success predicate. Leave the result

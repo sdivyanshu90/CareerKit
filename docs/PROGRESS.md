@@ -489,3 +489,9 @@ warning. A fictional regression covers both cases.
 
 - An upload can insert a Replace button at the original Submit selector. The optional `after_upload` descriptor binds the exact second form hash and relocated action into the reviewed plan. Both states require the same URL, single form, fields, action label, type, method and destination. Previously stored single-state plans retain their hashes.
 - Added nine planner checks and two intercepted Chromium cases. The tests verify a moved submit control, reject ambiguous actions and prevent clicks on a changed destination during final review. All 607 tests passed locally with Chromium enabled, along with Ruff lint and format checks. These tests use fictional forms and confer no submission credit.
+
+### 2026-12-26 · Active forms and résumé drop zones
+
+- Fixed a capture failure on pages with hidden secondary forms. Chromium checks the native owner of exposed controls and submit buttons. Competing forms and unowned fields remain blocked. File controls with an explicitly linked, visible label in the same form now appear in the reviewed mapping.
+- Changed-form diagnostics distinguish initial fill, populated review and the final check. The error omits field contents and destinations. Reservation, confirmation and receipt rules are unchanged.
+- Reproduced the extra-form failure before the fix. All 614 tests passed with Chromium enabled, including seven new fictional browser cases. Ruff lint and formatting passed. No live applicant data or employer evidence belongs in this log.

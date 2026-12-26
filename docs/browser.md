@@ -61,9 +61,20 @@ fictional fixtures and intercepted HTTPS pages. Live employer acceptance varies.
    its exact value, a review note and `approved: true` after the candidate approves
    that answer. Secrets use `kind: "secret"` and never appear in the plan. Radio
    groups need one consistent value present in the captured options; single-select
-   values must match captured options. Multi-select and multi-form steps require
+   values must match captured options. Multi-select and ambiguous multi-form steps require
    manual handling. Any additional origin requires an explicit candidate
    `origin_note` in the mapping.
+
+   A page can include inactive contact or search forms. On such pages CareerKit
+   requires all visible fields and native submit buttons to belong to one form.
+   A competing field, unowned submit button or second active form blocks the
+   plan. A native file input behind a drop zone can be captured when a visible
+   label in the same form is explicitly linked to it. Verify the file field and
+   size limit against the posting before authorizing an upload.
+
+   If a form changes, the error identifies when it changed and reports only
+   structural counts and whether the URL matched. After reservation, park the
+   role even if the change occurred before the final click.
 
    Use `{"kind":"blank"}` for an optional field that should remain empty or
    unchecked. The browser verifies that the control is empty. A preselected

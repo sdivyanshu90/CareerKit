@@ -341,6 +341,115 @@ def test_dynamic_form_rechecks_field_value_and_destination(chromium_page):
         browser._check_populated(page, step, values)
 
 
+@pytest.fixture
+def application_with_inactive_forms(chromium_page):
+    """Include controls associated through HTML's form attribute, outside the form."""
+    html = """
+        <form id="filters" hidden><label>Filter <input name="filter"></label>
+          <button>Search</button>
+        </form>
+        <form id="auxiliary"><input type="hidden" name="state"></form>
+        <form id="application" method="post" action="/jobs/one/apply">
+          <label>Name <input name="candidate" required></label>
+        </form>
+        <button form="application" type="submit">Submit application</button>
+    """
+    chromium_page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+    chromium_page.goto(URL)
+    assert chromium_page.evaluate("document.forms.length") == 3
+    return chromium_page
+
+
+def test_native_drop_zone_requires_a_visible_label_in_its_own_form(chromium_page, tmp_path):
+    page = chromium_page
+    page.set_content("""
+        <form id="apply">
+          <label for="cv">Drop your résumé here</label>
+          <input type="file" id="cv" name="resume" style="display:none">
+          <input type="file" id="unlabelled" hidden>
+          <label for="concealed" hidden>Other upload</label>
+          <input type="file" id="concealed" hidden>
+          <label for="foreign">Other form</label>
+          <label for="disabled">Disabled</label><input id="disabled" type="file" disabled hidden>
+          <label for="secret">Hidden text</label><input type="text" id="secret" hidden>
+          <button>Apply</button>
+        </form>
+        <form hidden><input type="file" id="foreign" hidden></form>
+    """)
+    # set_content keeps the fixture's original URL, which may be about:blank.
+    before = _descriptor(page)
+    (control,) = before.fields
+    assert before.form_count == 1
+    assert control.name == "resume" and control.label == "Drop your résumé here"
+    resume = tmp_path / "fictional.pdf"
+    resume.write_bytes(b"fictional attachment")
+    field = PlannedField(
+        **control.model_dump(),
+        source=Source(
+            kind="file", path=str(resume), sha256=hashlib.sha256(resume.read_bytes()).hexdigest()
+        ),
+    )
+    _fill_field(page, field, str(resume), False)
+    assert _descriptor(page) == before
+    assert page.locator("#cv").evaluate("el => el.files.length") == 1
+    assert page.locator("#foreign").evaluate("el => el.files.length") == 0
+    page.locator('label[for="cv"]').evaluate("el => el.hidden = true")
+    assert _descriptor(page).fields == []
+
+
+def test_only_active_native_form_is_bound_and_hidden_form_reactivation_stops_review(
+    application_with_inactive_forms,
+):
+    page = application_with_inactive_forms
+    captured = _descriptor(page)
+    assert captured.form_count == 1
+    (name,) = captured.fields
+    (submit,) = captured.actions
+    assert name.name == "candidate" and submit.label == "Submit application"
+    assert submit.method == "post" and submit.destination == URL
+    field = PlannedField(**name.model_dump(), source=candidate("Fictional Candidate"))
+    step = StepPlan(
+        url=URL,
+        form_sha256=descriptor_digest(captured),
+        fields=[field],
+        action_selector=submit.selector,
+        action=submit,
+        wait=Wait(confirmation=Confirmation(selector="#done", text_contains="Received")),
+    )
+    values = {name.key: "Fictional Candidate"}
+    _fill_field(page, field, values[name.key], False)
+    browser._check_populated(page, step, values)
+    page.locator("#filters").evaluate("form => form.hidden = false")
+    with pytest.raises(PortalBrowserError, match="before review") as error:
+        browser._check_populated(page, step, values)
+    assert "Fictional Candidate" not in str(error.value)
+    assert URL not in str(error.value)
+    with pytest.raises(PortalBrowserError, match="before fill"):
+        browser._check_form(page, step)
+
+
+@pytest.mark.parametrize(
+    "extra_control",
+    [
+        '<input form="auxiliary" name="search">',
+        '<input name="unowned">',
+        '<button form="auxiliary" type="submit">Submit application</button>',
+        '<button form="auxiliary" type="button">Open search</button>',
+        '<button type="submit">Submit application</button>',
+    ],
+)
+def test_competing_or_unowned_controls_keep_form_ambiguous(
+    application_with_inactive_forms, extra_control
+):
+    page = application_with_inactive_forms
+    page.evaluate("html => document.body.insertAdjacentHTML('beforeend', html)", extra_control)
+    try:
+        captured = _descriptor(page)
+    except PortalBrowserError:
+        return
+    assert captured.form_count > 1
+
+
 @pytest.mark.parametrize("change_during_review", [False, True])
 def test_reviewed_upload_moves_submit_and_rechecks_before_click(
     chromium_page, tmp_path, monkeypatch, change_during_review
@@ -441,7 +550,7 @@ def test_reviewed_upload_moves_submit_and_rechecks_before_click(
         )
 
     if change_during_review:
-        with pytest.raises(PortalBrowserError) as caught:
+        with pytest.raises(PortalBrowserError, match="after confirmation") as caught:
             submit()
         assert caught.value.code == "form_changed"
         assert clicks == []
