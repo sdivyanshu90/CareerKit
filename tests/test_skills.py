@@ -23,7 +23,7 @@ NAMES = [
 @pytest.mark.parametrize("name", NAMES)
 def test_discoverable_skill_and_references(name):
     path = ROOT / ".agents" / "skills" / name / "SKILL.md"
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     frontmatter, body = text.split("---", 2)[1:]
     assert re.search(rf"^name: {name}$", frontmatter, re.M)
     description = re.search(r"^description: (.+)$", frontmatter, re.M)
@@ -37,7 +37,7 @@ def test_discoverable_skill_and_references(name):
 
 def test_campaign_walkthrough_parses_with_the_installed_cli():
     """Check the skill's runbook against real options without running any commands."""
-    guide = (ROOT / "docs" / "operating-rules.md").read_text()
+    guide = (ROOT / "docs" / "operating-rules.md").read_text(encoding="utf-8")
     batch = get_command(app).commands["batch"]
     parsed = set()
     for block in re.findall(r"```bash\n(.*?)```", guide, re.DOTALL):
