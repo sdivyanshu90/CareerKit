@@ -176,6 +176,7 @@ class StepPlan(Model):
 
 
 class PortalPlan(Model):
+    permit_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     schema_version: Literal[1] = 1
     job_id: str = Field(min_length=1, max_length=128)
     package_version: int = Field(ge=1)
@@ -195,6 +196,8 @@ def descriptor_digest(descriptor: FormDescriptor) -> str:
 
 def plan_digest(plan: PortalPlan) -> str:
     data = plan.model_dump(mode="json")
+    if plan.permit_sha256 is None:
+        del data["permit_sha256"]
     # Keep stored single-state plan hashes stable across the upgrade.
     for step in data["steps"]:
         if step["after_upload"] is None:
@@ -212,7 +215,13 @@ def _application(store: Store, job_id: str):
     return row
 
 
-def submission_context(store: Store, job_id: str, version: int, export_directory: str):
+def submission_context(
+    store: Store,
+    job_id: str,
+    version: int,
+    export_directory: str,
+    permit_sha256: str | None = None,
+):
     """Bind a plan to the latest approved package and its verified export."""
     package = store.package(job_id, version)
     if store.package(job_id)["version"] != version:
@@ -237,7 +246,11 @@ def submission_context(store: Store, job_id: str, version: int, export_directory
     job = store.job(job_id)
     if not review(package, profile, job)["passed"]:
         raise ValueError("Profile or posting changed; review and approve a new package")
-    if not any(
+    if permit_sha256 is not None:
+        from careerkit.quiet import verify_package
+
+        verify_package(store, package, permit_sha256)
+    elif not any(
         item.get("kind") == "human"
         and item.get("passed")
         and item.get("package_sha256") == package_sha
@@ -355,6 +368,7 @@ def build_review(plan: PortalPlan, values: dict[int, dict[str, str | None]]) -> 
             steps[-1]["after_upload"] = step.after_upload.model_dump(mode="json")
     return {
         "job_id": plan.job_id,
+        **({"permit_sha256": plan.permit_sha256} if plan.permit_sha256 else {}),
         "package_version": plan.package_version,
         "package_sha256": plan.package_sha256,
         "export_sha256": plan.export_sha256,
@@ -442,6 +456,7 @@ def build_plan(
     descriptors: list[FormDescriptor],
     *,
     url_validator=None,
+    permit_sha256: str | None = None,
 ) -> dict:
     """Build a reviewable plan without navigating or changing a form."""
     if not descriptors or len(descriptors) > 20:
@@ -449,7 +464,7 @@ def build_plan(
     raw_steps = mapping.get("steps")
     if not isinstance(raw_steps, list) or len(raw_steps) != len(descriptors):
         raise ValueError("Mapping steps must match the form descriptors one-for-one")
-    context = submission_context(store, job_id, version, export_directory)
+    context = submission_context(store, job_id, version, export_directory, permit_sha256)
     job = context["job"]
     if not isinstance(mapping.get("origin_note", ""), str):
         raise ValueError("origin_note must be text")
@@ -566,6 +581,7 @@ def build_plan(
         )
         values[index] = step_values
     plan = PortalPlan(
+        permit_sha256=permit_sha256,
         job_id=job_id,
         package_version=version,
         package_sha256=context["package_sha256"],
@@ -596,7 +612,9 @@ def validate_plan(
     """Revalidate store, package, plan, and redacted review before reservation."""
     if plan_digest(plan) != expected_plan_sha256:
         raise ValueError("Portal plan changed; review the current plan again")
-    context = submission_context(store, plan.job_id, plan.package_version, plan.export_directory)
+    context = submission_context(
+        store, plan.job_id, plan.package_version, plan.export_directory, plan.permit_sha256
+    )
     if context["package_sha256"] != plan.package_sha256:
         raise ValueError("Portal plan and approved package differ")
     if context["export_sha256"] != plan.export_sha256:
@@ -610,6 +628,10 @@ def validate_plan(
     review_document = build_review(plan, values)
     if review_digest(review_document) != expected_review_sha256:
         raise ValueError("Portal review changed; review the current values again")
+    if plan.permit_sha256:
+        from careerkit.quiet import verify_plan
+
+        verify_plan(store, plan, context)
     return {
         "context": context,
         "values": values,
@@ -635,6 +657,7 @@ def attempt_state(store: Store, job_id: str) -> dict:
 
 def _event_details(plan: PortalPlan, state: str, **extra) -> dict:
     allowed = {
+        **({"permit_sha256": plan.permit_sha256} if plan.permit_sha256 else {}),
         "workflow": WORKFLOW,
         "state": state,
         "package_version": plan.package_version,
@@ -663,7 +686,9 @@ def _check_unused(db, job_id: str) -> None:
 def record_plan(store: Store, plan: PortalPlan, plan_sha256: str, review_sha256: str) -> dict:
     if plan_digest(plan) != plan_sha256:
         raise ValueError("Portal plan hash does not match")
-    submission_context(store, plan.job_id, plan.package_version, plan.export_directory)
+    submission_context(
+        store, plan.job_id, plan.package_version, plan.export_directory, plan.permit_sha256
+    )
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         _check_unused(db, plan.job_id)
@@ -713,6 +738,10 @@ def reserve_submission(
         application = _application(store, plan.job_id)
         if application["applied_at"] or store.receipts(plan.job_id):
             raise ValueError("This opportunity was already submitted")
+        if plan.permit_sha256:
+            from careerkit.quiet import check_quota
+
+            check_quota(store, db, plan.permit_sha256)
         details = _event_details(
             plan,
             "submission_reserved",

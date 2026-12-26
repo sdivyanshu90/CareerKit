@@ -6,10 +6,10 @@ A local-first, evidence-grounded job-search assistant for people who use Codex.
 Import a resume, approve your facts, evaluate a posting, review a tailored application,
 export readable PDFs, and track the opportunity—all from your existing Codex session
 or a Python CLI. No separate OpenAI API key, Anthropic account, hosted backend, or
-LaTeX installation. CareerKit never sends messages. Optional portal automation
-submits only after separate per-application authorization, exact package/form
-review and a distinct populated-form confirmation; it never marks an application
-applied without employer-confirmation evidence.
+LaTeX installation. CareerKit never sends messages. Interactive submissions require
+a separate decision for each form. [Quiet targets](docs/quiet-campaigns.md) support
+limited unattended submissions under a candidate-installed permit. Only employer
+confirmation evidence supplied by the candidate earns application credit.
 
 ## Live-job benchmark
 
@@ -109,8 +109,24 @@ Skill discovery and invocation follow [official Codex skills documentation](http
 
 ## Work toward an application target
 
-With approved profile facts, start a fresh campaign in Codex using `$career-apply`
-or use the CLI. The first command searches worldwide, prepares the first eligible
+For a numeric target, ask Codex to `$career-apply Apply to 100 fresh software engineering jobs worldwide`
+or run the quiet command directly. Substitute any positive target.
+
+```bash
+uv run --extra browser career batch apply --quiet --count 100 --query "software engineer"
+```
+
+Quiet mode searches live sources, scores matches, selects approved facts for each
+job and saves reviewed drafts. **By default it stops before export and upload.**
+Only a [prior, scoped submission permit](docs/quiet-campaigns.md) enables the
+restricted browser flow. Unsupported forms are skipped. The command asks no
+questions. When the last distinct board receipt is recorded, it prints
+`100/100 of applications confirmed` once. A silent exit can mean the run exhausted
+its sources or is awaiting evidence. Check with `uv run career batch status`.
+
+### Interactive review
+
+For individual decisions, omit `--quiet`. The first command searches worldwide, prepares the first eligible
 application and runs its deterministic review. Save the printed run ID.
 
 ```bash
@@ -127,7 +143,7 @@ package and continue to the employer form. The same command can turn an existing
 
 The [campaign walkthrough](docs/operating-rules.md) covers browser setup,
 form capture, suggested answers, the per-job submission decision and recording
-your employer confirmation. Each live attempt requires your authorization for
+your employer confirmation. Each interactive attempt requires your authorization for
 the reviewed package and form, then a separate confirmation after filling.
 If a portal blocks progress, use `uv run career batch next RUN_ID --park JOB_ID`.
 For more candidates, pool a fresh search with

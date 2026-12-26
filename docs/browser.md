@@ -10,9 +10,12 @@ uv run --extra browser career browser inspect JOB_ID
 
 On a Linux host missing Chromium system libraries, use `uv run --extra browser playwright install --with-deps chromium`. Playwright documents the supported platforms and installation options. [Playwright browser installation](https://playwright.dev/python/docs/browsers)
 
+See [quiet campaigns](quiet-campaigns.md) for numeric targets with prior scoped
+authorization. That runner supports a restricted subset of native forms.
+
 ## Approval-bound portal automation
 
-For an application target, follow the [campaign walkthrough](operating-rules.md)
+For an interactive target, follow the [campaign walkthrough](operating-rules.md)
 to prepare one role at a time. The standalone commands here handle one specific
 application. Both require separate authorization for the exact package and
 form plan, followed by interactive confirmation from the candidate. Tests use

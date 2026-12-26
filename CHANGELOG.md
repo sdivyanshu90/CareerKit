@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added quiet numeric targets, job-specific fact selection, scoped opt-in browser submission and a one-time completion line backed by distinct employer receipts. A restarted campaign skips interrupted attempts and can link existing standalone attempts.
+
 - Added evidence-backed India employment, worldwide remote and sponsored relocation screening, a compact per-job access explanation and optional current-city checks.
 - Added a bounded Greenhouse index search for large boards and recovered requirements from additional explicit qualification headings.
 - Added an optional, requisition-bound OpenCode Browse discovery handoff. The public-posting and private-profile benchmark methods and measured limitations are in [the benchmark report](docs/eligibility-benchmark.md).

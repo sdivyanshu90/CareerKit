@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from careerkit import batches, portal, portal_browser
 from careerkit.applications import draft, export_package, review
+from careerkit.matching import evaluate
 from careerkit.models import Job
 from careerkit.portal_cli import _confirm_populated_action
 from careerkit.portal_mapping import suggest_mapping
@@ -147,7 +148,11 @@ def _snapshot(store: Store, state: dict) -> dict:
     target = state["config"]["count"]
     remaining = max(0, target - len(confirmed))
     capacity = max(
-        0, remaining - counts["acknowledgement_observed"] - counts["submission_reserved"]
+        0,
+        remaining
+        - counts["acknowledgement_observed"]
+        - counts["submission_reserved"]
+        - (counts["uncertain"] if state.get("quiet") else 0),
     )
     if remaining == 0:
         stage = "complete"
@@ -198,7 +203,114 @@ def status(store: Store, run_id: str) -> dict:
     result = _snapshot(store, state)
     if result["current_job_id"] == state.get("current", {}).get("job_id"):
         result.update(state.get("current", {}))
+    if quiet := state.get("quiet"):
+        result["quiet_stage"] = "complete" if not result["remaining"] else quiet["stage"]
+        result["permit_bound"] = bool(quiet["permit"])
+        result["quiet_outcomes"] = dict(Counter(item["stage"] for item in quiet["jobs"].values()))
+        result["prepared_ids"] = [
+            row["job_id"]
+            for row in state["review"]
+            if quiet["jobs"].get(row["job_id"], {}).get("stage") == "prepared_only"
+        ]
+        result["stage"] = result["quiet_stage"]
+        result["current_job_id"] = None
     return result
+
+
+def _fresh_attempt(db, job_id: str, started: datetime) -> None:
+    """Only a fresh reservation can associate an outside job with this target."""
+    reservation = None
+    for row in db.execute(
+        "SELECT at, details, status FROM events WHERE job_id=? ORDER BY id", (job_id,)
+    ):
+        at = datetime.fromisoformat(row["at"])
+        if not at.tzinfo or at <= started:
+            raise ValueError("This job predates the campaign")
+        event = json.loads(row["details"])
+        if not isinstance(event, dict):
+            raise ValueError("Unreadable application history")
+        if event.get("workflow") == "browser-otp-v1":
+            raise ValueError("This job has a separate verification attempt")
+        if reservation is None and (event.get("receipt_id") or row["status"] == "applied"):
+            raise ValueError("This job was submitted before the portal attempt")
+        if event.get("workflow") != portal.WORKFLOW or event.get("state") == "plan_created":
+            continue
+        if event.get("state") == "submission_reserved" and reservation is None:
+            if not event.get("attempt_id"):
+                raise ValueError("Missing portal attempt ID")
+            reservation = at, event["attempt_id"]
+        elif (
+            not reservation
+            or event.get("attempt_id") != reservation[1]
+            or event.get("state") == "submission_reserved"
+        ):
+            raise ValueError("Conflicting portal attempt history")
+    if not reservation:
+        raise ValueError("This job needs a recorded portal reservation after the campaign began")
+    for row in db.execute(
+        "SELECT created,observed_at,EXISTS(SELECT 1 FROM submission_receipts other "
+        "WHERE other.sha256=r.sha256 AND other.job_id!=r.job_id) AS reused "
+        "FROM submission_receipts r WHERE job_id=?",
+        (job_id,),
+    ):
+        if row["reused"]:
+            raise ValueError("This receipt is already associated with another job")
+        for field in ("observed_at", "created"):
+            at = datetime.fromisoformat(row[field])
+            if not at.tzinfo or at < reservation[0]:
+                raise ValueError("This receipt predates the portal attempt")
+
+
+def include(store: Store, run_id: str, job_id: str) -> dict:
+    """Reconcile one existing standalone attempt without touching the application or queue."""
+    with batches.batch_lock(store), store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        state = batches.load_run(store, run_id)
+        if not state.get("campaign") or not state.get("created"):
+            raise ValueError("Choose an existing application campaign")
+        job = store.job(job_id)
+        _fresh_attempt(db, job_id, datetime.fromisoformat(state["created"]))
+        if any(
+            row["job_id"] == job_id
+            for group in ("review", "parked", "handled")
+            for row in state.get(group, [])
+        ):
+            return status(store, run_id)
+        if not _snapshot(store, state)["available_slots"]:
+            raise ValueError("This campaign has no remaining application slots")
+        url = job.source_url or job.apply_url
+        if reason := batches._listing_restriction(job.source, url):
+            raise ValueError(reason)
+        keys = batches.identities(job.model_dump(), lookup=True)
+        if job.apply_url:
+            keys.update(batches.identities({"source_url": job.apply_url}))
+        issues = []
+        prior = batches.prior_roles(store.root / "batches", state, issues)
+        if issues:
+            raise ValueError("Resolve the duplicate-history warnings before including an attempt")
+        if keys & prior:
+            raise ValueError("This posting already belongs to a run")
+        for row in db.execute("SELECT data FROM jobs WHERE id!=?", (job_id,)):
+            other = json.loads(row["data"])
+            if not isinstance(other, dict):
+                raise ValueError("Unreadable job history prevents duplicate checking")
+            aliases = batches.identities(other)
+            if other.get("apply_url"):
+                aliases.update(batches.identities({"source_url": other["apply_url"]}))
+            if keys & aliases:
+                raise ValueError("This posting duplicates an existing job")
+        state.setdefault("handled", []).append(
+            {
+                "job_id": job_id,
+                "company": job.company,
+                "title": job.title,
+                "source_url": url,
+                "score": evaluate(store.profile(), job)["score"],
+                "reason": "standalone_portal_attempt",
+            }
+        )
+        _save(store, state)
+        return status(store, run_id)
 
 
 def _current(store: Store, run_id: str, job_id: str, stages: set[str]) -> tuple[dict, dict]:
@@ -285,6 +397,8 @@ def _prepare(store: Store, state: dict, job: Job) -> dict:
 
 def advance(store: Store, state: dict, park: list[str], add_run: str | None = None) -> dict:
     """Called under the batch mutex. Only local preparation can advance automatically."""
+    if "quiet" in state:
+        raise ValueError("Use batch continue to resume a quiet campaign")
     folder = batches.run_folder(store, state["id"])
     if not state.get("campaign"):
         _check_owner(store, state["id"])

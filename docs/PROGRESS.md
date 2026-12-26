@@ -501,3 +501,23 @@ warning. A fictional regression covers both cases.
 - Fixed imports of otherwise short postings wrapped in more than 200,000 characters of HTML. The importer removes hidden content, attributes and comments from oversized fetched HTML before parsing. It keeps section boundaries, checks the original for warnings, preserves the existing network and posting limits and rejects oversized visible content.
 - Read the browser's native form action and method when hidden routing inputs share their names. Button-specific overrides still take precedence. Existing plans fail closed on changed destinations.
 - Six new mock-fetch cases and one intercepted Chromium case passed. The browser-enabled suite passed all 621 tests. Ruff lint and format checks passed across 139 files.
+
+### 2026-12-26 · Quiet application targets
+
+- Numeric application requests now use the quiet workflow. Added repeatable,
+  evidence-based résumé selection, private checkpoints, status and continuation,
+  linked sources, watched employer boards and application URL deduplication.
+  A standalone attempt can be included once without creating a receipt.
+- Added candidate-installed permits with exact employer, role and location rules,
+  HTTPS path limits, profile binding, expiry, revocation and reservation budgets.
+  No permit means local preparation. No interactive approval is fabricated.
+- The restricted Chromium runner checks the job heading and native control
+  ownership with page scripts disabled. It permits one main-frame multipart POST
+  to the exact form URL after verifying the populated values and hashes. Failed
+  attempts before dispatch release capacity. Ambiguous writes remain pending.
+- Reproduced an interrupted draft occupying its slot indefinitely. Recovery now
+  parks the interrupted role, selects a replacement and preserves reservations.
+- 697 tests passed locally with Chromium enabled. The fictional 100-job test
+  checked silence at 99 receipts and a single completion line at 100. A separate
+  intercepted browser test observed one POST. Neither test represents live
+  applications. Ruff checks passed across 149 files and the wheel and sdist built.

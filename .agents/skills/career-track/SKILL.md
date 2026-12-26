@@ -7,7 +7,7 @@ description: Check campaign progress, record employer receipts, update CareerKit
 
 Use `uv run career` from the CareerKit checkout (or `career` when installed). Check repository README and `career --help` for installation and command details. Keep private artifacts in the storage directory printed by `career init`, never in the source checkout.
 
-Use `career batch status RUN_ID` for campaign counts. Report confirmed board applications separately from pending attempts and parked jobs. For a request to continue applying, follow [career-apply](../career-apply/SKILL.md). Check a specific job via `career applications list` and `career applications history JOB_ID`.
+Use `career batch status RUN_ID` for campaign counts or omit RUN_ID for the latest quiet campaign. Quiet campaigns emit their completion line on recording the final qualifying receipt or on continuation. Keep interim progress private unless the candidate asks. Report confirmed board applications separately from pending attempts and parked jobs. For a request to continue applying, follow [career-apply](../career-apply/SKILL.md). Check a specific job via `career applications list` and `career applications history JOB_ID`.
 
 Only record `applied` from candidate-supplied employer confirmation. Follow [receipt instructions](../../../docs/operating-rules.md) using `career applications receipt add JOB_ID` with the actual channel and evidence. Recording a first receipt updates an open application automatically. A portal acknowledgement, click or historic self-reported status alone earns no campaign credit.
 

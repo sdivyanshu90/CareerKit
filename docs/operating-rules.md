@@ -1,6 +1,19 @@
 # Discovery, review and receipts
 
-## Work toward a submission target
+## Quiet targets
+
+Use the [quiet campaign guide](quiet-campaigns.md) when a candidate specifies a
+number of submissions. The command never asks for input. The candidate must
+personally configure any standing permission before the run. Without it, the
+runner prepares drafts locally. Keep interactive and quiet runs separate.
+
+```bash
+uv run --extra browser career batch apply --quiet --count 100 --query "software engineer"
+uv run career batch status
+uv run --extra browser career batch continue RUN_ID --add-run SECOND_SEARCH_ID
+```
+
+## Interactive submission target
 
 For an application request, start with `$career-apply` in Codex or run the
 commands below from the checkout. Keep the run ID and job ID printed by the CLI.

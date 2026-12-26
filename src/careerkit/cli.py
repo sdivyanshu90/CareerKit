@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from careerkit import __version__, batches, campaign, discovery
+from careerkit import __version__, batches, campaign, delegation, discovery, quiet
 from careerkit.applications import (
     approve_review,
     draft,
@@ -120,9 +120,78 @@ def json_file(path: Path):
 
 @batch_cli.command("status")
 @guarded
-def campaign_status(run_id: str):
+def campaign_status(run_id: str | None = typer.Argument(None)):
     """Reconcile a campaign against local portal attempts and candidate receipts."""
-    output(campaign.status(Store(), run_id))
+    store = Store()
+    output(campaign.status(store, run_id or quiet.latest(store)))
+
+
+@batch_cli.command("permit")
+@guarded
+def install_permit(
+    path: Path, allow_submissions: bool = typer.Option(False, "--allow-submissions")
+):
+    """Install a candidate-authored submission scope for future quiet campaigns."""
+    if not allow_submissions:
+        raise ValueError("A standing permit requires explicit --allow-submissions")
+    store = Store()
+    with batches.batch_lock(store):
+        permit = delegation.install(store, path)
+    output(
+        {
+            "permit_sha256": permit.digest(),
+            "expires_at": permit.expires_at,
+            "max_attempts": permit.max_attempts,
+            "rules": len(permit.rules),
+        }
+    )
+
+
+@batch_cli.command("revoke-permit")
+@guarded
+def revoke_permit():
+    """Stop subsequent delegated actions, including on resume."""
+    delegation.revoke(Store())
+
+
+@batch_cli.command("continue")
+@guarded
+def continue_quiet(
+    run_id: str | None = typer.Argument(None),
+    add_run: str | None = typer.Option(None, help="Link selections from a fresh search"),
+    prepare_only: bool = typer.Option(
+        False,
+        "--prepare-only",
+        help="Move an interactive campaign into local-only quiet preparation",
+    ),
+):
+    """Continue a quiet target, defaulting to the last quiet run."""
+    store = Store()
+    with batches.batch_lock(store):
+        state = batches.load_run(store, run_id or quiet.latest(store))
+        if not state.get("campaign"):
+            raise ValueError("Choose an application campaign")
+        if not state.get("quiet") and not prepare_only:
+            raise ValueError("Use batch next for interactive campaigns")
+        if add_run:
+            if campaign._snapshot(store, state)["stage"] == "complete":
+                raise ValueError("The campaign already reached its target")
+            campaign._join(store, state, add_run)
+            state["exhausted"] = False
+            campaign._save(store, state)
+        if not state.get("quiet"):
+            return quiet.start(store, state, prepare_only=True)
+        if prepare_only:
+            state["quiet"]["permit"] = None
+            campaign._save(store, state)
+        quiet.drive(store, state)
+
+
+@batch_cli.command("include")
+@guarded
+def campaign_include(run_id: str, job_id: str):
+    """Associate one fresh standalone portal attempt with an existing campaign."""
+    output(campaign.include(Store(), run_id, job_id))
 
 
 @batch_cli.command("next")
@@ -695,7 +764,9 @@ def receipt_add(
         package_version=package_version,
         file_path=file,
     )
-    output(store.add_receipt(receipt).model_dump())
+    saved = store.add_receipt(receipt)
+    if not quiet.receipt_recorded(store, job_id):
+        output(saved.model_dump())
 
 
 @receipts.command("list")

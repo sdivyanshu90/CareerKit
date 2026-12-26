@@ -3,9 +3,9 @@
 CareerKit is local-first, not an encrypted vault. Do not commit personal data.
 Please report security issues privately to the repository maintainers using the
 hosting platform's private vulnerability reporting when enabled. No messaging
-feature or general account connector exists. Optional portal automation can fill
-and submit only a separately approved employer-form plan; it never reads existing
-browser credential or cookie stores.
+feature or general account connector exists. Portal automation never reads existing
+browser credential or cookie stores. See [quiet campaigns](docs/quiet-campaigns.md)
+for the optional candidate-installed submission scope.
 
 ## Threat model
 
@@ -35,10 +35,19 @@ session. A hostile process running as the same user is outside the protection bo
   never bypassed. Browser/OS crash artifacts remain outside the protection boundary.
 - Portal plans bind the exact approved package, verified export files, form
   descriptor and redacted review. Unmapped or changed fields stop the attempt.
-  Populated values, upload filenames, destination and attestations require a
+  In interactive mode, populated values, upload filenames, destination and attestations require a
   distinct final confirmation. One reserved attempt is used; `acknowledgement_observed`
   is not `applied`. A clicked button, HTTP 200 or disappeared form is not delivery;
   only candidate-supplied employer confirmation can support a receipt/applied status.
+- A standing permit authorizes disclosure of the selected facts, PDF and contact
+  fields to matching boards without interactive review. It trusts the candidate's
+  choice of employer, URL, roles and locations. A permit is private local data.
+  Protect it and the account that can install it. The CLI binds it to a profile
+  digest, rechecks it at dispatch and counts even interrupted reservations against
+  the cap. A malicious local process could replace it or modify the tracker.
+  The restricted browser disables page scripts, blocks redirects and extra
+  requests, requires one native form and skips extra questions. No code can
+  verify the employer's honesty or prevent it from retaining submitted data.
 - HTML scripts/styles are discarded; terminal and bidirectional controls stripped from
   fetched text. Suspicious instruction phrases produce warnings. Detection is heuristic,
   not a proof of safety. Skills explicitly treat all source content as data; embedded
@@ -86,4 +95,4 @@ not real employer delivery. Incognito form contexts are intended to keep entered
 secrets and site cookies out of the dedicated persistent profile; this is not
 forensic erasure or a guarantee against OS/browser crash artifacts. Use a fresh
 dedicated profile, never a personal one, protect it as sensitive data and delete it
-when no longer needed. Each live attempt needs separate candidate authorization.
+when no longer needed. A count alone grants no permission to submit.

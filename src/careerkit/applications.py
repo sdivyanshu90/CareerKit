@@ -784,7 +784,13 @@ def approve_review(
 
 
 def export_package(
-    store: Store, job_id: str, max_pages=3, font_path=None, *, version: int | None = None
+    store: Store,
+    job_id: str,
+    max_pages=3,
+    font_path=None,
+    *,
+    version: int | None = None,
+    permit_sha256: str | None = None,
 ) -> dict:
     from careerkit.documents import render_pdf
     from careerkit.storage import private_dir, write_private
@@ -794,7 +800,11 @@ def export_package(
         raise ValueError("A different draft is current; inspect its version before exporting")
     checks = review(package, store.profile(), store.job(job_id))
     reviews = store.reviews(job_id, package["version"])
-    if not checks["passed"] or not any(
+    if permit_sha256 is not None:
+        from careerkit.quiet import verify_package
+
+        verify_package(store, package, permit_sha256)
+    elif not checks["passed"] or not any(
         r["kind"] == "human" and r.get("passed") and r["package_sha256"] == digest(package)
         for r in reviews
     ):
@@ -849,6 +859,8 @@ def export_package(
                 )
             if not review(package, store.profile(), store.job(job_id))["passed"]:
                 raise ValueError("Profile or posting changed during export; review a new draft")
+            if permit_sha256 is not None:
+                verify_package(store, package, permit_sha256)
             os.replace(stage, destination)
     finally:
         if stage.exists():

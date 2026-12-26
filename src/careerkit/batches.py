@@ -59,6 +59,14 @@ def identities(data: dict, *, role_alias: bool = True, lookup: bool = False) -> 
                 keys.add("fingerprint:" + hashlib.sha256(key.encode()).hexdigest())
         except ValueError:
             pass  # A malformed legacy URL may still have a usable employer and title.
+    # Aggregators can give the same requisition different listing URLs or titles.
+    destination = data.get("apply_url")
+    if isinstance(destination, str) and destination != url:
+        keys.update(
+            identities(
+                {"source_url": destination, "company": company, "title": title}, role_alias=False
+            )
+        )
     if role_alias and isinstance(company, str) and isinstance(title, str):
         employer, role = (" ".join(value.casefold().split()) for value in (company, title))
         if employer and employer != "unknown" and role:
@@ -436,9 +444,17 @@ def search_sources(state: dict, folder: Path, profile, occupied: set[str]) -> li
     terms = config["terms"]
     catalogue = FreehireProvider()
     pages = config.get("pages", 1) if config["provider"] == "freehire" else 1
-    for index in range(len(terms) * pages):
+    catalogue_size = len(terms) * pages
+    boards = config.get("watched_boards", [])
+    for index in range(catalogue_size + len(boards)):
         page, term_index = divmod(index, len(terms))
         term = terms[term_index]
+        source = config
+        if index >= catalogue_size:
+            board = boards[index - catalogue_size]
+            source = {**config, "provider": board["provider"]}
+            term = board["board"]
+            page = 0
         if page:
             previous = state["sources"].get(str(index - len(terms)), {})
             if not previous.get("has_more"):
@@ -457,7 +473,7 @@ def search_sources(state: dict, folder: Path, profile, occupied: set[str]) -> li
         unique = 0
         try:
             jobs = live_search(
-                {**config, "_catalogue": catalogue, "offset": page * config["limit"]}, term
+                {**source, "_catalogue": catalogue, "offset": page * config["limit"]}, term
             )
             page_signature = hashlib.sha256(
                 json.dumps(sorted(str(getattr(job, "source_url", "")) for job in jobs)).encode()
@@ -490,6 +506,11 @@ def search_sources(state: dict, folder: Path, profile, occupied: set[str]) -> li
                         continue
                     unique += 1
                     source_keys.add(url_key)
+                    if index >= catalogue_size and not any(
+                        role.casefold() in job.title.casefold() for role in terms
+                    ):
+                        exclude(job, "Outside requested role terms")
+                        continue
                     if config["provider"] != "freehire" and not filter_jobs(
                         [job], role=config["role"], location=config.get("location", "")
                     ):
@@ -581,7 +602,7 @@ def search_sources(state: dict, folder: Path, profile, occupied: set[str]) -> li
                 else f"Source could not be read ({type(exc).__name__})"
             )
             state["sources"][key] = {"state": "blocked", "reason": detail}
-            if config["provider"] == "freehire" and re.search(
+            if source["provider"] == "freehire" and re.search(
                 r"\brate(?:[ -]limit| budget)|\b429\b", str(exc), re.I
             ):
                 for remaining in range(index + 1, len(terms) * pages):
@@ -697,6 +718,7 @@ def process(
                         title=job.title,
                         source=job.source,
                         source_url=job.source_url,
+                        apply_url=job.apply_url,
                         retrieved_at=job.retrieved_at,
                         score=result["score"],
                         matches=[r["requirement"] for r in result["strong_matches"]],
@@ -768,6 +790,7 @@ def process(
                         "title": job.title,
                         "source": job.source,
                         "source_url": job.source_url,
+                        "apply_url": job.apply_url,
                         "retrieved_at": job.retrieved_at,
                         "score": candidate.score,
                         **(
@@ -817,6 +840,11 @@ def process(
 batch_cli = typer.Typer(no_args_is_help=True, help="Search or run a reviewed application campaign.")
 
 
+class _WatchedBoard(BaseModel):
+    provider: Literal["greenhouse", "lever", "lever-eu", "ashby"]
+    board: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")
+
+
 class _RunSettings(BaseModel):
     provider: Literal["freehire", "greenhouse", "lever", "lever-eu", "ashby"]
     terms: list[str] = Field(min_length=1)
@@ -834,6 +862,7 @@ class _RunSettings(BaseModel):
     count: int = Field(ge=1)
     coverage: float = Field(gt=0, le=1)
     history_root: str | None = None
+    watched_boards: list[_WatchedBoard] = []
 
 
 class _SearchedSource(BaseModel):
@@ -883,6 +912,19 @@ class _CampaignStep(BaseModel, extra="forbid"):
     form_sha256: str | None = None
 
 
+class _QuietDecision(BaseModel):
+    stage: str = Field(min_length=1)
+    at: str
+    score: float = Field(ge=0, le=100)
+
+
+class _QuietState(BaseModel, extra="forbid"):
+    permit: str | None = Field(pattern=r"^[a-f0-9]{64}$")
+    stage: str = Field(min_length=1)
+    jobs: dict[str, _QuietDecision]
+    announced_at: str | None = None
+
+
 class _RunCheckpoint(BaseModel):
     version: Literal[1]
     id: str
@@ -898,6 +940,7 @@ class _RunCheckpoint(BaseModel):
     linked_runs: list[str] = []
     campaign: bool = False
     current: _CampaignStep | None = None
+    quiet: _QuietState | None = None
 
 
 def _read_run(path: Path, run_id: str) -> dict:
@@ -911,8 +954,13 @@ def _read_run(path: Path, run_id: str) -> dict:
             raise ValueError("Invalid creation timestamp")
         if "current" in state and not isinstance(state["current"], dict):
             raise ValueError("Invalid campaign stage")
+        if "quiet" in state and (not saved.quiet or not saved.campaign):
+            raise ValueError("Invalid quiet campaign")
         if saved.id != run_id or saved.sources.keys() - {
-            str(i) for i in range(len(saved.config.terms) * saved.config.pages)
+            str(i)
+            for i in range(
+                len(saved.config.terms) * saved.config.pages + len(saved.config.watched_boards)
+            )
         }:
             raise ValueError("Mismatched run or source")
     except (OSError, ValueError, RecursionError) as exc:
@@ -948,13 +996,29 @@ def batch_lock(store: Store):
         yield
 
 
-def run_batch(config: dict | None, run_id: str, park: list[str], *, apply: bool = False) -> None:
+def run_batch(
+    config: dict | None, run_id: str, park: list[str], *, apply: bool = False, quiet: bool = False
+) -> None:
     store = Store()
     folder = run_folder(store, run_id)
     with batch_lock(store):
         if config is None:
             state = load_run(store, run_id)
         else:
+            # Snapshot only boards the user already follows. A scoped catalogue
+            # search must never silently broaden its filters on another provider.
+            if (
+                quiet
+                and config["provider"] == "freehire"
+                and not any(config.get(key) for key in ("countries", "seniority", "work_mode"))
+            ):
+                with store.connect() as db:
+                    config["watched_boards"] = [
+                        dict(row)
+                        for row in db.execute(
+                            "SELECT provider,board FROM watched_boards ORDER BY provider,board"
+                        )
+                    ]
             state = {
                 "version": 1,
                 "id": run_id,
@@ -971,6 +1035,12 @@ def run_batch(config: dict | None, run_id: str, park: list[str], *, apply: bool 
                 "campaign": apply,
             }
             checkpoint(folder, state)
+        if quiet:
+            from careerkit.quiet import start
+
+            if not apply or config is None:
+                raise ValueError("Use batch apply --quiet to start a new quiet campaign")
+            return start(store, state)
         if state.get("campaign"):
             from careerkit.campaign import advance
 
@@ -1025,9 +1095,11 @@ def run_batch(config: dict | None, run_id: str, park: list[str], *, apply: bool 
     print("Select a job ID for $career-apply.")
 
 
-def execute(config: dict | None, run_id: str, park: list[str], *, apply: bool = False) -> None:
+def execute(
+    config: dict | None, run_id: str, park: list[str], *, apply: bool = False, quiet: bool = False
+) -> None:
     try:
-        run_batch(config, run_id, park, apply=apply)
+        run_batch(config, run_id, park, apply=apply, quiet=quiet)
     except (ValueError, OSError, sqlite3.Error) as exc:
         typer.echo(f"Batch error: {exc}", err=True)
         raise typer.Exit(2) from exc
@@ -1039,6 +1111,11 @@ def execute(config: dict | None, run_id: str, park: list[str], *, apply: bool = 
 @batch_cli.command("search")
 def search(
     ctx: typer.Context,
+    quiet: bool = typer.Option(
+        False,
+        "--quiet",
+        help="Application targets only. Prepare silently. Submit only within an explicitly installed permit.",
+    ),
     provider: str = typer.Option("freehire", help="freehire, greenhouse, lever, lever-eu or ashby"),
     query: list[str] = typer.Option(None, help="Search terms; repeat for additional queries"),
     india_eligible: bool = typer.Option(
@@ -1110,7 +1187,9 @@ def search(
         "coverage": coverage,
         "history_root": str(history_root.expanduser().absolute()) if history_root else None,
     }
-    execute(config, uuid.uuid4().hex, [], apply=ctx.info_name == "apply")
+    if quiet and ctx.info_name != "apply":
+        raise typer.BadParameter("--quiet requires batch apply")
+    execute(config, uuid.uuid4().hex, [], apply=ctx.info_name == "apply", quiet=quiet)
 
 
 @batch_cli.command("resume")

@@ -9,6 +9,7 @@ from __future__ import annotations
 import getpass
 import hashlib
 import json
+import re
 from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urldefrag
@@ -227,6 +228,8 @@ def _launch(
     allowed_origins: list[str],
     headed: bool,
     validator,
+    *,
+    delegated: bool = False,
 ):
     rules = []
     for item in allowed_origins:
@@ -252,12 +255,132 @@ def _launch(
         persistent.close()
         raise ValueError("The dedicated browser could not create an incognito context")
     try:
-        context = instance.new_context(accept_downloads=False, service_workers="block")
+        options = {"java_script_enabled": False} if delegated else {}
+        context = instance.new_context(accept_downloads=False, service_workers="block", **options)
     except Exception:
         persistent.close()
         raise
     context.route("**/*", _router(allowed_urls, allowed_origins, validator))
     return context, persistent
+
+
+class _NativeBoundary:
+    """Grant a single main-frame GET and, only when armed, a single multipart POST."""
+
+    def __init__(self, page, url: str):
+        self.page = page
+        self.url = url
+        self.next_method = "GET"
+        self.sent = False
+        self.before_post = None
+        # Playwright routing sees only the first URL in a redirect chain.
+        # Block redirects at the Chromium response boundary before a 307/308 can replay a POST.
+        self.session = page.context.new_cdp_session(page)
+        self.session.on("Fetch.requestPaused", self._response)
+        self.session.send("Fetch.enable", {"patterns": [{"requestStage": "Response"}]})
+        page.context.route("**/*", self._route)
+
+    def _response(self, event):
+        params = {"requestId": event["requestId"]}
+        if not 200 <= event.get("responseStatusCode", 0) < 300:
+            self.session.send("Fetch.failRequest", {**params, "errorReason": "BlockedByClient"})
+        else:
+            self.session.send("Fetch.continueRequest", params)
+
+    def _route(self, route):
+        request = route.request
+        if (
+            request.url != self.url
+            or request.method != self.next_method
+            or not request.is_navigation_request()
+            or request.redirected_from is not None
+            or request.frame != self.page.main_frame
+        ):
+            route.abort()
+            return
+        if request.method == "POST":
+            content_type = request.header_value("content-type") or ""
+            if not content_type.lower().startswith("multipart/form-data; boundary="):
+                route.abort()
+                return
+            # Playwright can wait for an actionable button. Recheck revocation
+            # and expiry at dispatch even when the last control check succeeded.
+            self.next_method = None
+            try:
+                self.before_post()
+            except Exception:
+                route.abort()
+                return
+            self.sent = True
+        self.next_method = None
+        # Keep the ordinary, DNS-pinned browser transport underneath this stricter gate.
+        route.fallback()
+
+    def arm(self, before_post):
+        if self.next_method is not None or self.before_post is not None:
+            raise PortalBrowserError("unexpected_request", "Expected one completed form load")
+        self.before_post = before_post
+        self.next_method = "POST"
+
+
+def _check_native_form(page, fields: int, title: str | None = None) -> None:
+    """Reject controls outside the reviewed set, including hidden fields."""
+    valid = page.evaluate(
+        """count => {
+            if (document.forms.length !== 1 || document.querySelector(
+                'iframe,object,embed,base,meta[http-equiv="refresh" i],form[onsubmit],' +
+                'script[src*="captcha" i],script[src*="turnstile" i],[data-sitekey]'
+            )) return false;
+            const form = document.forms[0];
+            const controls = Array.from(form.elements).filter(el => el.tagName !== 'FIELDSET');
+            const names = new Set();
+            let submits = 0;
+            if (form.action !== location.href || form.method !== 'post' ||
+                form.enctype !== 'multipart/form-data' || form.noValidate ||
+                !['', '_self'].includes(form.target) || controls.length !== count + 1)
+                return false;
+            for (const el of controls) {
+                if (el.form !== form || !form.contains(el) || el.matches(':disabled') ||
+                    !el.checkVisibility({opacityProperty: true, visibilityProperty: true}) ||
+                    el.closest('[hidden],[aria-hidden="true"]') ||
+                    el.hasAttribute('dirname') || el.hasAttribute('form')) return false;
+                if (el.type === 'submit') {
+                    if (el.name || !el.hasAttribute('data-ck-portal-action') ||
+                        el.matches('[formaction],[formmethod],[formenctype],[formtarget],' +
+                                   '[formnovalidate],[onclick]')) return false;
+                    submits++;
+                    continue;
+                }
+                if (!el.hasAttribute('data-ck-portal-field') ||
+                    !['text','email','tel','file'].includes(el.type) ||
+                    el.multiple || el.readOnly || !el.name.trim() || names.has(el.name))
+                    return false;
+                names.add(el.name);
+            }
+            return submits === 1 && names.size === count;
+        }""",
+        fields,
+    )
+    if not valid:
+        raise PortalBrowserError(
+            "unsupported_native_form",
+            "The application needs a single same-page multipart form with named controls",
+        )
+    if title is not None:
+        # A stale requisition URL may now host a different job or a general talent pool.
+        headings = page.locator("h1:visible").all_inner_texts()
+        if len(headings) != 1 or " ".join(headings[0].casefold().split()) != " ".join(
+            title.casefold().split()
+        ):
+            raise PortalBrowserError("role_changed", "Expected one heading for the exact role")
+        text = " ".join(page.locator("body").inner_text().split())
+        if re.search(
+            r"\b(?:by (?:applying|submitting|sending|clicking)|(?:I|you) (?:consent|agree|certify|authorize|accept)|"
+            r"no longer accepting|position has been filled|job has expired|applications (?:are )?closed)\b",
+            text,
+            re.I,
+        ):
+            raise PortalBrowserError("review_required", "Submission terms or closure need review")
 
 
 def _reject_captcha(page) -> None:
@@ -306,6 +429,8 @@ def capture(
     allowed_origins: list[str],
     *,
     headed: bool = False,
+    delegated: bool = False,
+    expected_title: str | None = None,
     timeout: int = 30_000,
     url_validator=None,
 ) -> FormDescriptor:
@@ -326,13 +451,26 @@ def capture(
     try:
         with sync_playwright() as playwright:
             context, persistent = _launch(
-                playwright, profile, allowed_urls, allowed_origins, headed, url_validator
+                playwright,
+                profile,
+                allowed_urls,
+                allowed_origins,
+                headed,
+                url_validator,
+                **({"delegated": True} if delegated else {}),
             )
             try:
                 page = context.new_page()
+                if delegated:
+                    _NativeBoundary(page, url)
                 page.goto(url, wait_until="domcontentloaded", timeout=timeout)
-                _wait_for_form(page, timeout)
+                if delegated:
+                    _reject_captcha(page)
+                else:
+                    _wait_for_form(page, timeout)
                 descriptor = _descriptor(page)
+                if delegated:
+                    _check_native_form(page, len(descriptor.fields), expected_title)
                 if descriptor.url not in allowed_urls:
                     raise PortalBrowserError(
                         "redirect_not_allowed", "The form redirected to an unapproved URL"
@@ -533,6 +671,7 @@ def execute(
         reservation = reserve_submission(store, plan, plan_sha256, review_sha256, note)
     attempt_id = reservation["attempt_id"]
     reader = secret_reader or _hidden_prompt
+    boundary = None
     try:
         with sync_playwright() as playwright:
             context, persistent = _launch(
@@ -542,9 +681,11 @@ def execute(
                 plan.allowed_origins,
                 headed,
                 url_validator,
+                **({"delegated": True} if plan.permit_sha256 else {}),
             )
             try:
                 page = context.new_page()
+                boundary = _NativeBoundary(page, plan.steps[0].url) if plan.permit_sha256 else None
                 for index, step in enumerate(plan.steps):
                     if index == 0:
                         page.goto(step.url, wait_until="domcontentloaded", timeout=timeout)
@@ -552,9 +693,14 @@ def execute(
                         raise PortalBrowserError(
                             "unexpected_url", f"Step {index + 1} did not reach its approved URL"
                         )
-                    if step.fields:
+                    if step.fields and not boundary:
                         _wait_for_form(page, timeout)
                     _check_form(page, step)
+                    if boundary:
+                        _check_native_form(
+                            page, len(step.fields), reservation["context"]["job"].title
+                        )
+                        verify_reservation(store, plan, attempt_id, plan_sha256, review_sha256)
                     expected_values = dict(reservation["values"][index])
                     for field in step.fields:
                         value = expected_values[field.key]
@@ -577,7 +723,20 @@ def execute(
                         )
                     verify_reservation(store, plan, attempt_id, plan_sha256, review_sha256)
                     _check_populated(page, step, expected_values, confirmed=True)
+                    if boundary:
+                        _check_native_form(
+                            page, len(step.fields), reservation["context"]["job"].title
+                        )
+                        boundary.arm(
+                            lambda: verify_reservation(
+                                store, plan, attempt_id, plan_sha256, review_sha256
+                            )
+                        )
                     page.locator(step.populated_selector).click(timeout=timeout)
+                    if boundary and not boundary.sent:
+                        raise PortalBrowserError(
+                            "missing_post", "No approved form POST was observed"
+                        )
                     if step.wait.observe_seconds:
                         # There is no trusted success predicate. Leave the result
                         # visible and never infer delivery from navigation or elapsed time.
@@ -635,7 +794,13 @@ def execute(
                     persistent.close()
     except Exception as exc:
         code = exc.code if isinstance(exc, PortalBrowserError) else "browser_error"
-        state = "cancelled" if code == "confirmation_declined" else "uncertain"
+        # Only the script-disabled transport can prove that no write was dispatched.
+        # Once the POST is released, even a timeout can mean the employer received it.
+        if plan.permit_sha256:
+            cancelled = boundary is None or not boundary.sent
+        else:
+            cancelled = code == "confirmation_declined"
+        state = "cancelled" if cancelled else "uncertain"
         try:
             finish_submission(store, plan, attempt_id, state, reason_code=code)
         except Exception:
@@ -645,5 +810,5 @@ def execute(
         if isinstance(exc, PortalBrowserError):
             raise
         raise PortalBrowserError(
-            "browser_error", "Portal automation failed; the attempt was marked uncertain"
+            "browser_error", f"Portal automation failed. The attempt was marked {state}"
         ) from None
